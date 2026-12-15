@@ -1153,6 +1153,12 @@ impl Laid {
 /// is asked about first, with the whole target shown: the text of a link need not match where it goes, and opening it through
 /// the shell would start a program, or send the user's sign-in to the share's host (reported privately).
 pub fn open_link(url: &str, window: &mut Window, cx: &mut App) {
+    if !rf_win::enterprise_policy::active().external_links_enabled()
+        && rf_win::enterprise_policy::is_external_url(url)
+    {
+        log::warn!("enterprise policy: blocked external link {url}");
+        return;
+    }
     if is_web_link(url) {
         cx.open_url(url);
         return;

@@ -109,7 +109,7 @@ pub fn quicklook_running() -> bool {
 
 /// Ayara göre kancayı başlatır ya da durdurur (açılışta ve ayar değişince).
 pub fn sync(cx: &mut App) {
-    let want = cx.global::<LookSettings>().look_system_wide;
+    let want = cx.global::<LookSettings>().effective_system_wide();
     let force = cx.global::<LookSettings>().look_ignore_quicklook;
     let running = cx.try_global::<LookSystem>().is_some_and(|s| s.hook.is_some());
     if want && !running {

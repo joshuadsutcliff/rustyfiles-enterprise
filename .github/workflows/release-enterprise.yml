@@ -1,0 +1,170 @@
+name: Release Enterprise
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional version override (defaults to Cargo.toml workspace version)"
+        required: false
+        type: string
+      publish_release:
+        description: "Publish a GitHub Release with the built MSI, ADMX zip, and SHA256SUMS.txt"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build-enterprise:
+    name: Build Enterprise MSI (x64)
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-enterprise-x64
+
+      - name: Resolve Enterprise version
+        id: meta
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_FULL: ${{ github.ref }}
+        run: |
+          $ver = if ($env:INPUT_VERSION) { $env:INPUT_VERSION.Trim() } else { "" }
+          if ([string]::IsNullOrWhiteSpace($ver)) {
+            if ($env:GITHUB_REF_FULL -like "refs/tags/enterprise-v*") {
+              $ver = $env:REF_NAME -replace '^enterprise-v', ''
+            } else {
+              $cargo = Get-Content -Path Cargo.toml -Raw
+              if ($cargo -match '(?ms)\[workspace\.package\].*?^\s*version\s*=\s*"([^"]+)"') {
+                $ver = $Matches[1]
+              } else {
+                throw "Could not resolve version from Cargo.toml"
+              }
+            }
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "prerelease=$(if ($ver.Contains('-')) { 'true' } else { 'false' })" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Dependency exclusion gate (cargo tree)
+        shell: pwsh
+        run: |
+          $forbidden = @(
+            'rf-nearby',
+            'velopack',
+            'ureq',
+            'rf-dialog',
+            'rf-shellguard',
+            'rf-elevate',
+            'rf-player',
+            'rustdecoder',
+            'mail-parser',
+            'rf-jxl',
+            'rf-convert',
+            'rf-archive',
+            'russh',
+            'tokio'
+          )
+          $tree = cargo tree --no-default-features --features enterprise -p rf-app --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) {
+            throw "cargo tree exited with code $LASTEXITCODE"
+          }
+          $hits = @()
+          foreach ($crate in $forbidden) {
+            $pattern = "(?<![\w-])$([regex]::Escape($crate))\s+v"
+            if ($tree | Select-String -Pattern $pattern) {
+              $hits += $crate
+            }
+          }
+          if ($hits.Count -gt 0) {
+            Write-Error "Forbidden crates detected in enterprise build graph: $($hits -join ', ')"
+            exit 1
+          }
+          Write-Host "Dependency gate passed: all $($forbidden.Count) restricted crates are absent."
+
+      - name: Run enterprise policy unit tests
+        run: cargo test --locked -p rf-core enterprise_policy
+
+      - name: Build hardened Enterprise binaries
+        run: cargo build --release --locked --no-default-features --features enterprise -p rf-app
+
+      - name: Install WiX v4 CLI and Util extension
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 4.0.6
+          wix extension add -g WixToolset.Util.wixext/4.0.6
+
+      - name: Build Enterprise MSI and SHA256SUMS.txt
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          & .\packaging\enterprise\scripts\Build-EnterpriseMsi.ps1 `
+            -BinDir target\release `
+            -Version $env:VERSION `
+            -OutDir dist\enterprise
+
+      - name: Package ADMX templates and update SHA256SUMS.txt
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          $admxZipName = "RustyFilesEnterprise-ADMX-$env:VERSION.zip"
+          $admxZipPath = Join-Path "dist\enterprise" $admxZipName
+          Compress-Archive -Path "packaging\enterprise\admx\*" -DestinationPath $admxZipPath -Force
+
+          $hash = (Get-FileHash -Path $admxZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sumsPath = "dist\enterprise\SHA256SUMS.txt"
+          $existing = [System.IO.File]::ReadAllText($sumsPath)
+          [System.IO.File]::WriteAllText($sumsPath, "$existing$hash  $admxZipName`n", [System.Text.UTF8Encoding]::new($false))
+
+      - name: Upload Enterprise build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustyfiles-enterprise-${{ steps.meta.outputs.version }}-x64
+          path: |
+            dist/enterprise/*.msi
+            dist/enterprise/RustyFilesEnterprise-ADMX-*.zip
+            dist/enterprise/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish GitHub Release
+    needs: build-enterprise
+    if: ${{ inputs.publish_release == true }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Enterprise build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: rustyfiles-enterprise-${{ needs.build-enterprise.outputs.version }}-x64
+          path: dist/enterprise
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: enterprise-v${{ needs.build-enterprise.outputs.version }}
+          prerelease: ${{ needs.build-enterprise.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          files: |
+            dist/enterprise/*.msi
+            dist/enterprise/RustyFilesEnterprise-ADMX-*.zip
+            dist/enterprise/SHA256SUMS.txt

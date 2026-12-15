@@ -5,6 +5,8 @@
 //!
 //! Every function here touches the disk: call them off the UI thread.
 
+#[cfg(feature = "archive")]
+mod imp {
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -817,3 +819,109 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 }
+}
+
+#[cfg(feature = "archive")]
+pub use imp::*;
+
+#[cfg(not(feature = "archive"))]
+mod stub {
+    use std::path::{Path, PathBuf};
+    use rf_core::Entry;
+
+    pub const PASSWORD_MARK: &str = "\u{1}pw:";
+    pub const PREVIEW_EXTRACT_MAX: u64 = 0;
+    pub const PREVIEW_EXTRACT_RESTED_MAX: u64 = 0;
+    pub const PREVIEW_REST: std::time::Duration = std::time::Duration::from_millis(600);
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum PaneCopy {
+        AtOnce,
+        Rested,
+        Asked,
+    }
+
+    pub fn is_browsable(_p: &Path) -> bool {
+        false
+    }
+    pub fn is_browsable_by_name(_p: &Path) -> bool {
+        false
+    }
+    pub fn may_be_archive_name(_p: &Path) -> bool {
+        false
+    }
+    pub fn is_change_of(_archive: &Path, _name: &str) -> bool {
+        false
+    }
+    pub fn winrar() -> Option<PathBuf> {
+        None
+    }
+    pub fn set_password(_archive: &Path, _pw: Option<String>) {}
+    pub fn password_problem(_e: &anyhow::Error) -> Option<bool> {
+        None
+    }
+    pub fn password_gate(_archive: &Path) -> Option<bool> {
+        None
+    }
+    pub fn needs_password_now(_archive: &Path) -> bool {
+        false
+    }
+    pub fn is_writing(_archive: &Path) -> bool {
+        false
+    }
+    pub fn add_into(_cx: &mut gpui_kit::App, _archive: PathBuf, _inner: PathBuf, _sources: Vec<PathBuf>) {}
+    pub fn rename_inside(_cx: &mut gpui_kit::App, _archive: PathBuf, _inner: String, _new_name: String) {}
+    pub fn mkdir_inside(_cx: &mut gpui_kit::App, _archive: PathBuf, _inner_dir: String, _name: String) {}
+    pub fn unique_name(base: &str, ext: &str, _taken: &[String]) -> String {
+        if ext.is_empty() { base.to_string() } else { format!("{base}.{ext}") }
+    }
+    pub fn delete_inside(_cx: &mut gpui_kit::App, _archive: PathBuf, _inners: Vec<String>) {}
+    pub fn ask_password(_archive: PathBuf, _wrong: bool, _window: &mut gpui_kit::Window, _cx: &mut gpui_kit::App, _then: impl Fn(&mut gpui_kit::App) + 'static) {}
+    pub fn is_browsable_path(_p: &Path) -> bool {
+        false
+    }
+    pub fn is_browsable_path_by_name(_p: &Path) -> bool {
+        false
+    }
+    pub fn split(_path: &Path) -> Option<(PathBuf, PathBuf)> {
+        None
+    }
+    pub fn split_inside(_path: &Path) -> Option<(PathBuf, PathBuf)> {
+        None
+    }
+    pub fn holds(_archive: &Path, _place: &Path) -> bool {
+        false
+    }
+    pub fn watch_plan(_path: &Path) -> Option<(PathBuf, PathBuf)> {
+        None
+    }
+    pub fn forget(_archive: &Path) {}
+    pub(crate) fn folder_size(_archive: &Path, _inner: &Path, _cancelled: &dyn Fn() -> bool) -> Option<rf_win::foldersize::FolderSize> {
+        None
+    }
+    pub fn list_inside(_archive: &Path, _inner: &Path) -> anyhow::Result<Vec<Entry>> {
+        anyhow::bail!("Archives are disabled in this build")
+    }
+    pub fn extract_items(_paths: &[PathBuf], _cancelled: &dyn Fn() -> bool, _progress: &mut dyn FnMut(())) -> anyhow::Result<Vec<PathBuf>> {
+        anyhow::bail!("Archives are disabled in this build")
+    }
+    pub(crate) fn temp_root() -> PathBuf {
+        std::env::temp_dir().join("rustyfiles-enterprise")
+    }
+    pub fn clean_temp() {}
+    pub fn open_items(_cx: &mut gpui_kit::App, _paths: Vec<PathBuf>) {}
+    pub fn copy_items(_cx: &mut gpui_kit::App, _paths: Vec<PathBuf>) {}
+    pub fn look_send(_path: PathBuf, _size: u64, _follow: bool) {}
+    pub fn real_copy(_path: &Path) -> Option<PathBuf> {
+        None
+    }
+    pub fn real_copy_with(_path: &Path, _cancelled: &dyn Fn() -> bool) -> Option<PathBuf> {
+        None
+    }
+    pub fn pane_copy(_size: u64) -> PaneCopy {
+        PaneCopy::Asked
+    }
+}
+
+#[cfg(not(feature = "archive"))]
+pub use stub::*;

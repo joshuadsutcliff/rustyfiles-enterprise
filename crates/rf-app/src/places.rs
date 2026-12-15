@@ -257,7 +257,7 @@ static ARRIVALS: std::sync::Mutex<Option<Vec<(PathBuf, i64)>>> = std::sync::Mute
 const ARRIVALS_KEPT: usize = 60;
 
 fn arrivals_file() -> Option<PathBuf> {
-    crate::settings::app_dir().map(|d| d.join("arrivals.json"))
+    crate::settings::state_data_dir().map(|d| d.join("arrivals.json"))
 }
 
 fn with_arrivals<T>(f: impl FnOnce(&mut Vec<(PathBuf, i64)>) -> T) -> T {
@@ -271,7 +271,7 @@ fn with_arrivals<T>(f: impl FnOnce(&mut Vec<(PathBuf, i64)>) -> T) -> T {
 /// Notes items a copy brought onto this PC (from another drive, a phone, a share), for Home's recent list. Called by the copy when it
 /// has finished; the list is written at once (it is a few lines).
 pub fn note_arrivals(items: &[PathBuf]) {
-    if items.is_empty() {
+    if items.is_empty() || !rf_win::enterprise_policy::active().history_enabled(true) {
         return;
     }
     let now = ms_of(std::time::SystemTime::now());

@@ -3,10 +3,13 @@
 //! Apps running as administrator don't read per-user COM registrations and keep Windows' own
 //! dialog; so do 32-bit apps (nothing is registered under WOW6432Node).
 
-use windows_registry::CURRENT_USER;
-
 pub const CLASSES: &str = r"Software\Classes";
 pub const DLL_NAME: &str = "rustyfiles_dialog.dll";
+
+#[cfg(feature = "dialog-reg")]
+mod imp {
+use windows_registry::CURRENT_USER;
+
 const CLSIDS: [&str; 2] = ["{DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7}", "{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}"];
 
 fn server_key(classes_root: &str, clsid: &str) -> String {
@@ -18,7 +21,7 @@ fn registered(classes_root: &str, clsid: &str) -> Option<String> {
 }
 
 fn ours(path: &str) -> bool {
-    path.to_lowercase().ends_with(DLL_NAME)
+    path.to_lowercase().ends_with(super::DLL_NAME)
 }
 
 /// Points both classes at `dll`.
@@ -76,6 +79,41 @@ pub fn heal(dll: &str, classes_root: &str) -> bool {
     let stale = CLSIDS.iter().any(|c| registered(classes_root, c).is_some_and(|p| ours(&p) && !p.eq_ignore_ascii_case(dll) && !std::path::Path::new(&p).exists()));
     stale && std::path::Path::new(dll).exists() && enable(dll, classes_root).is_ok()
 }
+}
+
+#[cfg(feature = "dialog-reg")]
+pub use imp::*;
+
+#[cfg(not(feature = "dialog-reg"))]
+mod stub {
+    pub fn enable(_dll: &str, _classes_root: &str) -> anyhow::Result<()> {
+        anyhow::bail!("Open/Save dialog hook is disabled in this build")
+    }
+    pub fn disable(_classes_root: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+    pub fn registered_paths(_classes_root: &str) -> Vec<String> {
+        Vec::new()
+    }
+    pub fn any_ours(_classes_root: &str) -> bool {
+        false
+    }
+    pub fn drop_dangling(_classes_root: &str) -> bool {
+        false
+    }
+    pub fn is_enabled(_classes_root: &str) -> bool {
+        false
+    }
+    pub fn point_to(_dll: &str, _classes_root: &str) -> bool {
+        false
+    }
+    pub fn heal(_dll: &str, _classes_root: &str) -> bool {
+        false
+    }
+}
+
+#[cfg(not(feature = "dialog-reg"))]
+pub use stub::*;
 
 #[cfg(test)]
 mod tests {

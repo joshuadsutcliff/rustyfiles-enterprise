@@ -84,7 +84,16 @@ pub fn target(monitor: Rect, thickness: i32) -> Rect {
 }
 
 pub fn target_on(monitor: Rect, thickness: i32, edge: DockEdge) -> Rect {
+    #[cfg(feature = "shellguard")]
     let [left, top, right, bottom] = rf_shellguard::tbwork::monitor_less_band_on([monitor.left, monitor.top, monitor.right, monitor.bottom], thickness, edge);
+    #[cfg(not(feature = "shellguard"))]
+    let [left, top, right, bottom] = {
+        let thickness = thickness.max(1);
+        match edge {
+            DockEdge::Bottom => [monitor.left, monitor.top, monitor.right, (monitor.bottom - thickness).max(monitor.top + 1)],
+            DockEdge::Right => [monitor.left, monitor.top, (monitor.right - thickness).max(monitor.left + 1), monitor.bottom],
+        }
+    };
     Rect { left, top, right, bottom }
 }
 

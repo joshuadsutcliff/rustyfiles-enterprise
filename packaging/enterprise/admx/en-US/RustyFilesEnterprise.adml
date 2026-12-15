@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources
+  xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions"
+  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  revision="1.0"
+  schemaVersion="1.0">
+
+  <displayName>RustyFiles Enterprise Policy Templates</displayName>
+  <description>Administrative Template definitions for RustyFiles Enterprise (HKLM and HKCU, Machine policy takes precedence).</description>
+
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_Windows10">Windows 10 and Windows 11 (x64)</string>
+
+      <string id="Cat_RustyFilesEnterprise">RustyFiles Enterprise</string>
+      <string id="Cat_RustyFilesEnterprise_Help">Manages security, preview, history, and logging behavior for RustyFiles Enterprise. Settings under Computer Configuration (HKLM) override User Configuration (HKCU).</string>
+
+      <string id="Cat_SystemIntegration">System Integration and Privileges</string>
+      <string id="Cat_SystemIntegration_Help">Controls registry self-registration, external URL launches, global keyboard hooks, and elevated helper processes.</string>
+
+      <string id="Cat_ContentPreview">Content Preview and Caching</string>
+      <string id="Cat_ContentPreview_Help">Controls Windows shell preview handlers, thumbnail caches, and removable media previews.</string>
+
+      <string id="Cat_Logging">History and Audit Logging</string>
+      <string id="Cat_Logging_Help">Controls local folder history, application diagnostic logging, and audit verbosity.</string>
+
+      <string id="DisableSelfRegistration">Disable self-registration in user registry</string>
+      <string id="DisableSelfRegistration_Help">Controls whether RustyFiles Enterprise can write file association, default file manager, or startup entries to HKCU.
+
+If enabled (value 1), the application will not modify HKCU registry keys for default file manager bindings or startup registration. Administrators should deploy default file manager bindings via Group Policy Preferences instead.
+If disabled (value 0), users may toggle self-registration from application settings.
+
+Enterprise binary default when Not Configured: 1 (Disabled / self-registration blocked).
+Registry key: SOFTWARE\Policies\RustyFilesEnterprise\DisableSelfRegistration (REG_DWORD)</string>
+
+      <string id="DisableExternalLinks">Disable external web links</string>
+      <string id="DisableExternalLinks_Help">Controls whether outbound HTTP/HTTPS links (documentation, release pages, and web search results) can be opened from the application UI.
+
+If enabled (value 1), external browser launches from the application are suppressed.
+If disabled (value 0), clicking external links opens the system default browser.
+
+Enterprise binary default when Not Configured: 1 (External links disabled).
+Registry key: SOFTWARE\Policies\RustyFilesEnterprise\DisableExternalLinks (REG_DWORD)</string>
+
+      <string id="DisableSystemWideQuickLook">Disable system-wide DirectLook keyboard hook</string>
+      <string id="DisableSystemWideQuickLook_Help">Controls whether DirectLook registers a system-wide low-level keyboard hook outside the RustyFiles Enterprise window.
+
+If enabled (value 1), global Spacebar interception outside the application window is blocked.
+If disabled (value 0), DirectLook may listen for the Quick Look hotkey globally.
+
+Enterprise binary default when Not Configured: 1 (System-wide hook disabled).
+Registry key: SOFTWARE\Policies\RustyFilesEnterprise\DisableSystemWideQuickLook (REG_DWORD)</string>
+
+      <string id="DisableAdminHelper">Disable elevated administrator helper</string>
+      <string id="DisableAdminHelper_Help">Controls whether RustyFiles Enterprise may invoke an elevated helper process for privileged file operations.
+
+If enabled (value 1), elevation helper requests are blocked.
+If disabled (value 0), elevation helper requests are permitted if the binary is available.
+
+Enterprise binary default when Not Configured: 1 (Elevated helper disabled).
+Registry key: SOFTWARE\Policies\RustyFilesEnterprise\DisableAdminHelper (REG_DWORD)</string>
+
+      <string id="DisablePreviewHandlers">Disable Windows Shell preview handlers</string>
+      <string id="DisablePreviewHandlers_Help">Controls whether RustyFiles Enterprise loads third-party Windows Shell IPreviewHandler COM extensions in the preview pane.
+
+If enabled (value 1), third-party COM preview handlers are not loaded, reducing the attack surface from external document parsers.
+If disabled (value 0), registered Windows Shell preview handlers are allowed.
+
+Enterprise binary default when Not Configured: 0 (Shell preview handlers allowed).
+Registry key: SOFTWARE\Policies\RustyFilesEnterprise\DisablePreviewHandlers (REG_DWORD)</string>
+
+      <string id="DisableThumbCache">Disable persistent thumbnail disk cache</string>
+      <string id="DisableThumbCache_Help">Controls whether rendered file thumbnails are cached to disk under %LOCALAPPDATA%\RustyFilesEnterprise\.
+
+If enabled (value 1), thumbnails are not persisted to disk across sessions.
+If disabled (value 0), thumbnails are cached locally under %LOCALAPPDATA%\RustyFilesEnterprise\.
+
+Enterprise binary default when Not Configured: 0 (Local disk thumbnail cache enabled).
+Registry key: SOFTWARE\Policies\RustyFilesEnterprise\DisableThumbCache (REG_DWORD)</string>
+
+      <string id="DisableRemovableMediaPreview">Disable previews on removable media</string>
+      <string id="DisableRemovableMediaPreview_Help">Controls whether file previews and thumbnails are generated automatically for files stored on removable USB or optical drives.
+
+If enabled (value 1), previews and thumbnail generation are suppressed for removable drives.
+If disabled (value 0), previews work on removable drives according to standard preview policies.
+
+Enterprise binary default when Not Configured: 0 (Removable media preview allowed).
+Registry key: SOFTWARE\Policies\RustyFilesEnterprise\DisableRemovableMediaPreview (REG_DWORD)</string>
+
+      <string id="DisableHistory">Disable local folder navigation history</string>
+      <string id="DisableHistory_Help">Controls whether visited folder paths are persisted to disk under %LOCALAPPDATA%\RustyFilesEnterprise\.
+
+If enabled (value 1), folder navigation history is kept in memory only and not saved to disk.
+If disabled (value 0), folder navigation history is saved locally under %LOCALAPPDATA%\RustyFilesEnterprise\.
+
+Enterprise binary default when Not Configured: 0 (Local history enabled).
+Registry key: SOFTWARE\Policies\RustyFilesEnterprise\DisableHistory (REG_DWORD)</string>
+
+      <string id="DisableLocalLogging">Disable local diagnostic logging</string>
+      <string id="DisableLocalLogging_Help">Controls whether local diagnostic and crash log files are written under %LOCALAPPDATA%\RustyFilesEnterprise\.
+
+If enabled (value 1), local file logging is suppressed.
+If disabled (value 0), local log files are written according to AuditLogLevel.
+
+Enterprise binary default when Not Configured: 0 (Local logging enabled).
+Registry key: SOFTWARE\Policies\RustyFilesEnterprise\DisableLocalLogging (REG_DWORD)</string>
+
+      <string id="AuditLogLevel">Set audit and diagnostic log level</string>
+      <string id="AuditLogLevel_Help">Sets the verbosity level for local audit and diagnostic logs written by RustyFiles Enterprise when DisableLocalLogging is 0.
+
+Available values:
+- off: No audit or diagnostic log entries emitted.
+- error: Critical failures and policy violations only.
+- warn: Warnings and errors (enterprise binary default).
+- info: Operational events, warnings, and errors.
+
+If Not Configured or Disabled, the enterprise binary default (warn) applies.
+Registry key: SOFTWARE\Policies\RustyFilesEnterprise\AuditLogLevel (REG_SZ)</string>
+
+      <string id="AuditLogLevel_Off">off</string>
+      <string id="AuditLogLevel_Error">error</string>
+      <string id="AuditLogLevel_Warn">warn (Default)</string>
+      <string id="AuditLogLevel_Info">info</string>
+    </stringTable>
+
+    <presentationTable>
+      <presentation id="AuditLogLevel">
+        <dropdownList refId="AuditLogLevelEnum" defaultItem="2" noSort="true">Audit log level:</dropdownList>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

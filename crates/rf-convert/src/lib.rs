@@ -309,10 +309,13 @@ pub fn encode_picture_with(picture: Picture<'_>, format: PictureFormat, options:
         }
         PictureFormat::Webp => out = picture_more::webp_lossy(w, h, rgba, solid, options.quality, exif)?,
         PictureFormat::Avif => out = picture_more::avif(w, h, &pixels, color, options.quality)?,
+        #[cfg(feature = "jxl")]
         PictureFormat::Jxl => {
             // (our own encoder takes RGBA and is told whether the alpha means anything)
             out = rf_jxl::encode(w, h, rgba, !solid, options.quality.clamp(1, 100) as f32).map_err(|e| anyhow::anyhow!("JPEG XL: {e:?}"))?
         }
+        #[cfg(not(feature = "jxl"))]
+        PictureFormat::Jxl => anyhow::bail!("JPEG XL encoding is disabled in this build"),
         PictureFormat::Bmp => image::codecs::bmp::BmpEncoder::new(&mut out).write_image(&pixels, w, h, color)?,
         PictureFormat::Tiff => {
             // (the TIFF writer goes back to patch offsets: it needs a seekable sink)

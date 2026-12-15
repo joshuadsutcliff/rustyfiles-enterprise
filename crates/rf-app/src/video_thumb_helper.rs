@@ -13,6 +13,19 @@
 //! when stdin closes or holds a request it cannot read (the reading thread ends the process even while a decode hangs), and after
 //! `IDLE_EXIT` with no request.
 
+pub const ARG: &str = "--thumb-helper";
+
+pub fn is_arg(first: Option<&str>) -> bool {
+    first == Some(ARG)
+}
+
+#[cfg(not(feature = "rustdecoder"))]
+pub fn run() -> i32 {
+    1
+}
+
+#[cfg(feature = "rustdecoder")]
+mod imp {
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
@@ -22,16 +35,10 @@ use std::time::Duration;
 use rf_win::thumbs::Bgra;
 use rustdecoder::present::{Colorimetry, Converter, Params, Source};
 
-pub const ARG: &str = "--thumb-helper";
-
 /// With no request for this long the helper ends by itself (the file manager closes an idle one sooner; this is for the case it cannot).
 const IDLE_EXIT: Duration = Duration::from_secs(5 * 60);
 /// A thumbnail whose mean brightness (0-255) is below this is a black frame.
 const BLACK: f64 = 10.0;
-
-pub fn is_arg(first: Option<&str>) -> bool {
-    first == Some(ARG)
-}
 
 /// Runs the helper; the exit code of the process.
 pub fn run() -> i32 {
@@ -196,3 +203,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+}
+
+#[cfg(feature = "rustdecoder")]
+pub use imp::*;

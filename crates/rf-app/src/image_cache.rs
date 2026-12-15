@@ -151,10 +151,16 @@ static SHARED_THUMBS: Mutex<Option<SharedThumbs>> = Mutex::new(None);
 const SHARED_THUMBS_BYTES: usize = 48 << 20;
 
 fn shared_thumb(key: u64) -> Option<(Arc<RenderImage>, usize)> {
+    if rf_win::enterprise_policy::active().disable_thumb_cache {
+        return None;
+    }
     SHARED_THUMBS.lock().ok()?.as_ref()?.map.get(&key).cloned()
 }
 
 fn share_thumb(key: u64, img: &Arc<RenderImage>, bytes: usize) {
+    if rf_win::enterprise_policy::active().disable_thumb_cache {
+        return;
+    }
     if bytes > SHARED_THUMBS_BYTES / 8 {
         return;
     }
@@ -433,10 +439,21 @@ impl ImageCache {
     /// Drops least recently used thumbnails until under budget (cheap check; the sort only
     /// runs when over budget, and then frees a batch down to 90 % to avoid doing it per frame).
     fn evict_over_budget(&mut self) {
-        if self.thumb_cost > self.budget {
+        let cap = if self.budget == 0 {
+            // When DisableThumbCache is active (`budget == 0`), keep at most one viewport (~64)
+            // transient thumbnails so visible tiles don't spin in a re-decode loop.
+            if self.thumb_use.len() <= 64 {
+                self.publish();
+                return;
+            }
+            0
+        } else {
+            self.budget
+        };
+        if self.thumb_cost > cap {
             // (which ones go is `rf_core::thumbcache::eviction_victims`, tested on its own)
             let items: Vec<(u64, u64, usize)> = self.thumb_use.iter().map(|(k, (t, b))| (*k, *t, *b)).collect();
-            for key in rf_core::thumbcache::eviction_victims(&items, self.thumb_cost, self.budget) {
+            for key in rf_core::thumbcache::eviction_victims(&items, self.thumb_cost, cap) {
                 if let Some((_, bytes)) = self.thumb_use.remove(&key) {
                     self.thumb_cost -= cost(bytes).min(self.thumb_cost);
                 }
@@ -836,11 +853,13 @@ impl ImageCache {
     fn thumbnail_as(&mut self, dir: &Path, e: &Entry, size: u32, urgent: bool, fit: Option<u32>, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         // (a picture made to fit a box is another picture than the one left as it came: its own place in the cache)
         let key_size = (size, fit);
+        let removable_blocked = !rf_win::enterprise_policy::active().removable_media_preview_enabled()
+            && rf_win::drives::is_removable(dir);
         // A type outside our own list that a thumbnail provider is registered for (a sound file, a font, what an installed extension
         // draws: issue 307): its own picture when it has one. Until that is known, and when it has none, a tile shows what it would
         // for any other file (the theme's, the pack's or the type's icon, below); the pane, which asks urgently, shows its own.
         // (not on an FTP server: every file would be downloaded to look for a picture in it)
-        if crate::icons::may_have_thumbnail(e) && !rf_win::ftp::is_remote(dir) {
+        if !removable_blocked && crate::icons::may_have_thumbnail(e) && !rf_win::ftp::is_remote(dir) {
             let key = file_picture_key(urgent, dir, &e.name, &e.modified_ms, key_size);
             let path = dir.join(&*e.name);
             let own = self.lookup(
@@ -876,13 +895,14 @@ impl ImageCache {
         // as in `native_icon` (its address is a web one to the shell: a globe in every tile and in the preview pane, issue 1379)
         let sftp = rf_win::sftp::is_sftp(dir);
         // In native mode (or when the pack has no folder icon), a plain folder at >= 64px shows Explorer's folder preview.
-        let own = shell_own_picture(e) && !sftp;
-        let folder_preview = e.is_dir()
+        let own = !removable_blocked && shell_own_picture(e) && !sftp;
+        let folder_preview = !removable_blocked
+            && e.is_dir()
             && size >= FOLDER_PREVIEW_MIN
             && !own
             && !rf_win::ftp::is_remote(dir)
             && !crate::nav_touch::may_hold_archive(dir);
-        let wants_thumb = (crate::icons::has_sure_thumbnail(e) && !sftp) || folder_preview;
+        let wants_thumb = (!removable_blocked && crate::icons::has_sure_thumbnail(e) && !sftp) || folder_preview;
         let per_file = wants_thumb || own;
         let key = if per_file && e.is_dir() && !wants_thumb {
             let generation = FOLDER_ICON_GEN.load(std::sync::atomic::Ordering::Relaxed);

@@ -227,20 +227,28 @@ pub enum Unavailable {
 impl Rpc {
     /// One JSON-RPC call; the secret goes first, as aria2 wants it.
     pub fn call(&self, method: &str, params: Vec<Value>) -> Result<Value, String> {
-        let mut p = vec![json!(format!("token:{}", self.token))];
-        p.extend(params);
-        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": p });
-        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).http_status_as_error(false).build().into();
-        let resp = agent
-            .post(&format!("http://127.0.0.1:{}/jsonrpc", self.port))
-            .header("Content-Type", "application/json")
-            .send(body.to_string())
-            .map_err(|e| e.to_string())?;
-        let text = resp.into_body().read_to_string().map_err(|e| e.to_string())?;
-        let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-        match v.get("error") {
-            Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("error").to_string()),
-            None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+        #[cfg(not(feature = "http"))]
+        {
+            let _ = (method, params);
+            return Err("HyperDownload HTTP RPC is disabled in this build".into());
+        }
+        #[cfg(feature = "http")]
+        {
+            let mut p = vec![json!(format!("token:{}", self.token))];
+            p.extend(params);
+            let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": p });
+            let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).http_status_as_error(false).build().into();
+            let resp = agent
+                .post(&format!("http://127.0.0.1:{}/jsonrpc", self.port))
+                .header("Content-Type", "application/json")
+                .send(body.to_string())
+                .map_err(|e| e.to_string())?;
+            let text = resp.into_body().read_to_string().map_err(|e| e.to_string())?;
+            let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+            match v.get("error") {
+                Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("error").to_string()),
+                None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+            }
         }
     }
 }
@@ -640,7 +648,12 @@ pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui_kit::App) {
                     // Watch never came. Seen on the Mac with HyperDownload 0.2.0, the add-on's rpc.rs works the same way here.)
                     let live = v.get("gid").and_then(Value::as_str).unwrap_or(gid.as_str());
                     if let (Some(m), Some(file)) = (main, file)
-                        && rf_player::can_open(Path::new(&file))
+                        && {
+                            #[cfg(feature = "player")]
+                            { rf_player::can_open(Path::new(&file)) }
+                            #[cfg(not(feature = "player"))]
+                            { false }
+                        }
                         && let Ok(url) = rpc.call("hd.streamUrl", vec![json!(live), json!(m.to_string())])
                         && let Some(url) = url.as_str()
                     {

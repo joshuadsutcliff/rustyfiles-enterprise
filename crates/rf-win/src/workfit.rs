@@ -9,15 +9,21 @@
 //! only, Explorer's taskbar, and its sources are scanned for that (`tests/tb_static.rs`): the fitting stood there for a day and
 //! that scan failed in CI, rightly.
 
+#[cfg(feature = "shellguard")]
 use std::ffi::c_void;
 
+#[cfg(feature = "shellguard")]
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+#[cfg(feature = "shellguard")]
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect, MonitorFromWindow};
+#[cfg(feature = "shellguard")]
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, IsZoomed, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPos,
 };
+#[cfg(feature = "shellguard")]
 use windows::core::BOOL;
 
+#[cfg(feature = "shellguard")]
 struct Fit {
     from: [i32; 4],
     to: [i32; 4],
@@ -29,6 +35,7 @@ struct Fit {
 /// Asks every visible maximized window of the monitor that holds `to` (not this process's own) to take the place it has in the work
 /// area `to`, given that the monitor's work area was `from`. Queued (a program that hangs does not hold the caller); a window of a
 /// higher integrity level refuses and stays as it is. Call it on a per-monitor DPI aware thread: the rectangles are physical pixels.
+#[cfg(feature = "shellguard")]
 pub fn maximized_windows(from: [i32; 4], to: [i32; 4]) {
     let [left, top, right, bottom] = to;
     let mut fit = Fit { from, to, monitor: HMONITOR::default(), monitor_rect: [0; 4], own: std::process::id() };
@@ -44,6 +51,7 @@ pub fn maximized_windows(from: [i32; 4], to: [i32; 4]) {
     }
 }
 
+#[cfg(feature = "shellguard")]
 unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
     // SAFETY: lparam is the address of the `Fit` on the caller's stack, alive during EnumWindows; the calls read, and the one
     // SetWindowPos is queued to the window's own thread.
@@ -73,3 +81,6 @@ unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
         true.into()
     }
 }
+
+#[cfg(not(feature = "shellguard"))]
+pub fn maximized_windows(_from: [i32; 4], _to: [i32; 4]) {}

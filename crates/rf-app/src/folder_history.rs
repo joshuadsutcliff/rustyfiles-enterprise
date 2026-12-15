@@ -69,6 +69,9 @@ fn key(p: &Path) -> String {
 
 /// Notes a visit to `loc` (folders on disk or the network only; a path carrying a password is never kept).
 pub fn record(loc: &Location) {
+    if rf_win::enterprise_policy::active().disable_history {
+        return;
+    }
     let Location::Path(p) = loc else { return };
     let s = p.to_string_lossy();
     if s.is_empty() || rf_core::history::redact_credentials(&s) != s {
@@ -151,6 +154,9 @@ fn save() {
 
 /// The remembered folders, most recently visited first.
 pub fn snapshot() -> Vec<Visit> {
+    if rf_win::enterprise_policy::active().disable_history {
+        return Vec::new();
+    }
     loaded(&mut STORE.lock()).clone()
 }
 

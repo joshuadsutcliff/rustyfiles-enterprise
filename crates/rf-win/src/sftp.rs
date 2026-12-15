@@ -10,6 +10,8 @@
 //! A connection stays open for the next listing of the same server, so a password is asked once per connection. Blocking: call off
 //! the interface thread. Every wait has a limit, so a server that stops answering fails its own listing only.
 
+#[cfg(feature = "sftp")]
+mod imp {
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -584,3 +586,54 @@ mod tests {
         assert!(Question::decode(&e).is_none() && e.contains("known_hosts"), "{e}");
     }
 }
+}
+
+#[cfg(feature = "sftp")]
+pub use imp::*;
+
+#[cfg(not(feature = "sftp"))]
+mod stub {
+    use std::path::Path;
+    use rf_core::Entry;
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct SftpUrl {
+        pub host: String,
+        pub port: u16,
+        pub user: Option<String>,
+        pub path: String,
+    }
+
+    pub fn is_sftp(_p: &Path) -> bool {
+        false
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum Question {
+        UnknownKey { target: String, algorithm: String, fingerprint: String },
+        Password { target: String, wrong: bool, keys: bool },
+    }
+
+    impl Question {
+        pub fn encode(&self) -> String {
+            String::new()
+        }
+
+        pub fn decode(_error: &str) -> Option<Question> {
+            None
+        }
+    }
+
+    pub fn set_password(_target: &str, _password: String) {}
+
+    pub fn trust(_target: &str, _fingerprint: &str) -> std::io::Result<()> {
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "SFTP is disabled in this build"))
+    }
+
+    pub fn list(_url: &str) -> std::io::Result<Vec<Entry>> {
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "SFTP is disabled in this build"))
+    }
+}
+
+#[cfg(not(feature = "sftp"))]
+pub use stub::*;

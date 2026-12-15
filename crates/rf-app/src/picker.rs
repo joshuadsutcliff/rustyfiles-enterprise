@@ -3,6 +3,13 @@
 //! rustyfiles window with a strip at the bottom (name, file type, OK / Cancel) and write the
 //! answer back. Opening a file in that window (double click, Enter) picks it.
 
+pub const PICK_PREFIX: &str = "\u{1}pick:";
+
+#[cfg(feature = "dialog")]
+pub use rustyfiles_dialog::proto::Mode;
+
+#[cfg(feature = "dialog")]
+mod imp {
 use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -20,9 +27,6 @@ use crate::folder_view::FolderView;
 use crate::t;
 use crate::theme::{self, Palette};
 use crate::workspace::Workspace;
-
-/// Single-instance message: "pick this pipe's request".
-pub const PICK_PREFIX: &str = "\u{1}pick:";
 
 /// At most this many folders of rustyfiles' windows come into the dialog as tabs.
 const MORE_TABS: usize = 12;
@@ -1262,3 +1266,64 @@ mod start_folder_tests {
         assert_eq!(finished_folder(Mode::Open, &[]), None::<PathBuf>);
     }
 }
+}
+
+#[cfg(feature = "dialog")]
+pub use imp::*;
+
+#[cfg(not(feature = "dialog"))]
+mod stub {
+    use std::cell::Cell;
+    use std::path::PathBuf;
+    use gpui_kit::{AnyElement, App, Context, Entity, Window, div};
+    use crate::folder_view::FolderView;
+    use crate::theme::Palette;
+    use crate::workspace::Workspace;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Mode {
+        Open,
+        Save,
+        Folder,
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct Request {
+        pub mode: Mode,
+    }
+
+    pub struct PickSession {
+        pub req: Request,
+        pub name: Entity<gpui_kit::component::input::InputState>,
+        pub filter_ix: Cell<u32>,
+        pub touched: Cell<bool>,
+    }
+
+    impl PickSession {
+        pub fn patterns(&self) -> String {
+            String::new()
+        }
+
+        pub fn folders_only(&self) -> bool {
+            self.req.mode == Mode::Folder
+        }
+    }
+
+    pub fn begin(_pipe: String, _cx: &mut App) {}
+    pub(crate) fn mirror_windows_apps(_apps: Vec<String>) {}
+    pub(crate) fn renamed_for_type(_name: &str, _old: &str, _new: &str) -> Option<String> {
+        None
+    }
+    pub(crate) fn cancel(_ws: &mut Workspace, _window: &mut Window) {}
+    pub(crate) fn answer_cancel(_ws: &mut Workspace) {}
+    pub(crate) fn picked(_ws: &mut Workspace, _paths: Vec<PathBuf>, _window: &mut Window, _cx: &mut Context<Workspace>) {}
+    pub(crate) fn accept(_ws: &mut Workspace, _window: &mut Window, _cx: &mut Context<Workspace>) {}
+    pub(crate) fn pick_address_file(_ws: &mut Workspace, _tab: Entity<FolderView>, _path: PathBuf, _window: &mut Window, _cx: &mut Context<Workspace>) {}
+    pub(crate) fn footer(_ws: &mut Workspace, _s: &std::rc::Rc<PickSession>, _p: &Palette, _window: &mut Window, _cx: &mut Context<Workspace>) -> AnyElement {
+        use gpui_kit::IntoElement;
+        div().into_any_element()
+    }
+}
+
+#[cfg(not(feature = "dialog"))]
+pub use stub::*;

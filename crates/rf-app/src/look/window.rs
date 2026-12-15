@@ -128,12 +128,22 @@ impl Drop for LoadAbort {
     }
 }
 
+fn pick_with_policy(probe: &Probe) -> Box<dyn Viewer> {
+    if !rf_win::enterprise_policy::active().removable_media_preview_enabled()
+        && rf_win::drives::is_removable(&probe.path)
+    {
+        Box::new(super::viewers::info::InfoCard::default())
+    } else {
+        pick(probe)
+    }
+}
+
 /// The same off the UI thread, for a file on a network drive or another slow place: the file is
 /// looked at and opened by the background executor (seconds there for a big video's index or a
 /// PDF), the viewer picked here and prepared by the caller.
 pub(crate) async fn load_viewer(path: PathBuf, cx: &mut AsyncApp) -> (Box<dyn Viewer>, Probe) {
     let probe = cx.background_executor().spawn(async move { Probe::read(&path) }).await;
-    let mut viewer = pick(&probe);
+    let mut viewer = pick_with_policy(&probe);
     log::debug!("look: {} → {} (opened off the UI thread)", probe.path.display(), viewer.name());
     if let Some(load) = viewer.loader() {
         let p = probe.clone();
@@ -183,7 +193,7 @@ impl Viewer for Opening {
 /// Dosyaya bakar, görüntüleyiciyi seçer ve hazırlar.
 pub(crate) fn prepare_viewer(path: &std::path::Path, cx: &mut App) -> (Box<dyn Viewer>, Prepared) {
     let probe = Probe::read(path);
-    let mut viewer = pick(&probe);
+    let mut viewer = pick_with_policy(&probe);
     log::debug!("look: {} → {}", path.display(), viewer.name());
     let prepared = viewer.prepare(&probe, cx);
     (viewer, prepared)

@@ -315,9 +315,11 @@ impl Item {
 
     /// Shown at all: the dialogs need their DLL beside the program, the administrator switch a feature that uses it.
     fn offered(self, n: &Now) -> bool {
+        let self_reg = rf_win::enterprise_policy::active().self_registration_enabled();
         match self {
-            Item::Dialogs => n.has_dialog_dll || n.dialogs,
-            Item::Admin => crate::admin_helper::OFFERED || n.admin,
+            Item::FileManager | Item::Archives | Item::StartWithWindows => self_reg,
+            Item::Dialogs => self_reg && (n.has_dialog_dll || n.dialogs),
+            Item::Admin => rf_win::enterprise_policy::active().admin_helper_enabled() && (crate::admin_helper::OFFERED || n.admin),
             _ => true,
         }
     }
@@ -361,15 +363,20 @@ fn open_default_apps() {
 
 fn turn(item: Item, on: bool, cx: &mut App) {
     match item {
-        Item::FileManager => in_background(cx, move || {
-            let classes = rf_win::default_fm::CLASSES;
-            let exe = std::env::current_exe().map(|e| rf_win::package::launch_path(&e).display().to_string()).unwrap_or_default();
-            let r = if on { rf_win::default_fm::enable(&exe, classes) } else { rf_win::default_fm::disable(classes) };
-            if let Err(e) = r {
-                log::warn!("default file manager: {e:#}");
+        Item::FileManager => {
+            if on && !rf_win::enterprise_policy::active().self_registration_enabled() {
+                return;
             }
-            crate::DEFAULT_FM.store(rf_win::default_fm::is_enabled(classes), Relaxed);
-        }),
+            in_background(cx, move || {
+                let classes = rf_win::default_fm::CLASSES;
+                let exe = std::env::current_exe().map(|e| rf_win::package::launch_path(&e).display().to_string()).unwrap_or_default();
+                let r = if on { rf_win::default_fm::enable(&exe, classes) } else { rf_win::default_fm::disable(classes) };
+                if let Err(e) = r {
+                    log::warn!("default file manager: {e:#}");
+                }
+                crate::DEFAULT_FM.store(rf_win::default_fm::is_enabled(classes), Relaxed);
+            });
+        }
         Item::CatchExplorer => settings::update(cx, |s| s.catch_explorer_windows = on),
         Item::Dock => settings::update(cx, |s| s.dock_enabled = on),
         Item::Glass => settings::update(cx, |s| {
@@ -382,6 +389,9 @@ fn turn(item: Item, on: bool, cx: &mut App) {
             }
         }),
         Item::Archives => {
+            if !rf_win::enterprise_policy::active().self_registration_enabled() {
+                return;
+            }
             std::thread::spawn(open_default_apps);
             settings::update(cx, |s| {
                 if !s.quick_setup_clicked.iter().any(|k| k == "archives") {
@@ -389,24 +399,34 @@ fn turn(item: Item, on: bool, cx: &mut App) {
                 }
             });
         }
-        Item::Dialogs => in_background(cx, move || {
-            let classes = rf_win::dialog_reg::CLASSES;
-            let r = if on { crate::dialog_registration(crate::DialogReg::Enable).map(|_| ()) } else { rf_win::dialog_reg::disable(classes) };
-            if let Err(e) = r {
-                log::warn!("file dialogs: {e:#}");
+        Item::Dialogs => {
+            if on && !rf_win::enterprise_policy::active().self_registration_enabled() {
+                return;
             }
-            crate::FILE_DIALOGS.store(rf_win::dialog_reg::is_enabled(classes), Relaxed);
-        }),
-        Item::Background => settings::update(cx, |s| s.run_in_background = on),
-        Item::StartWithWindows => in_background(cx, move || {
-            if let Ok(exe) = std::env::current_exe().map(|e| rf_win::package::launch_path(&e)) {
-                if let Err(e) = rf_win::dialogs::set_start_with_windows(&exe, on) {
-                    log::warn!("start with Windows: {e}");
+            in_background(cx, move || {
+                let classes = rf_win::dialog_reg::CLASSES;
+                let r = if on { crate::dialog_registration(crate::DialogReg::Enable).map(|_| ()) } else { rf_win::dialog_reg::disable(classes) };
+                if let Err(e) = r {
+                    log::warn!("file dialogs: {e:#}");
                 }
+                crate::FILE_DIALOGS.store(rf_win::dialog_reg::is_enabled(classes), Relaxed);
+            });
+        }
+        Item::Background => settings::update(cx, |s| s.run_in_background = on),
+        Item::StartWithWindows => {
+            if !rf_win::enterprise_policy::active().self_registration_enabled() {
+                return;
             }
-        }),
+            in_background(cx, move || {
+                if let Ok(exe) = std::env::current_exe().map(|e| rf_win::package::launch_path(&e)) {
+                    if let Err(e) = rf_win::dialogs::set_start_with_windows(&exe, on) {
+                        log::warn!("start with Windows: {e}");
+                    }
+                }
+            });
+        }
         Item::Admin => {
-            if !crate::admin_helper::busy() {
+            if rf_win::enterprise_policy::active().admin_helper_enabled() && !crate::admin_helper::busy() {
                 crate::admin_helper::toggle(on, cx);
             }
         }
@@ -532,6 +552,13 @@ impl Tip {
 
 /// Something on screen showed that a tip would help (an archive browsed here, a hard disk walked without the helper).
 pub fn wanted(t: Tip, cx: &mut App) {
+    let policy = rf_win::enterprise_policy::active();
+    if matches!(t, Tip::FileManager | Tip::Archives) && !policy.self_registration_enabled() {
+        return;
+    }
+    if t == Tip::Admin && !policy.admin_helper_enabled() {
+        return;
+    }
     let s = cx.global::<Settings>();
     if s.tips_off || s.tips_done.iter().any(|d| d == t.key()) || s.tips_waiting.iter().any(|w| w == t.key()) {
         return;
@@ -546,15 +573,22 @@ pub fn strip(p: &Palette, busy: bool, cx: &mut App) -> Option<AnyElement> {
     if crate::admin_helper::WOULD_HELP.swap(false, Relaxed) {
         cx.defer(|cx| wanted(Tip::Admin, cx));
     }
+    let policy = rf_win::enterprise_policy::active();
     let s = cx.global::<Settings>();
     let facts = Facts {
         now_ms: chrono::Utc::now().timestamp_millis(),
-        file_manager: crate::DEFAULT_FM.load(Relaxed),
-        admin: crate::admin_helper::ON.load(Relaxed),
+        file_manager: crate::DEFAULT_FM.load(Relaxed) || !policy.self_registration_enabled(),
+        admin: crate::admin_helper::ON.load(Relaxed) || !policy.admin_helper_enabled(),
         busy,
         other_strip: crate::installer::star_due(s) || crate::installer::donate_due(s),
     };
     let tip = due(s, &facts)?;
+    if matches!(tip, Tip::FileManager | Tip::Archives) && !policy.self_registration_enabled() {
+        return None;
+    }
+    if tip == Tip::Admin && !policy.admin_helper_enabled() {
+        return None;
+    }
     let (icon, text, yes) = tip.texts();
     let answer = move |id: &'static str, label: &'static str, take: bool| {
         div()

@@ -29,6 +29,8 @@
 //! further in. Frame 0 is what is made; if the whole thumbnail is nearly black the answer is "nothing" and the shell's choice is
 //! shown. Picking a later frame ourselves would be: seek to the sync sample nearest a tenth of the clip and decode from there.
 
+#[cfg(feature = "rustdecoder")]
+mod imp {
 use std::collections::HashSet;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -715,3 +717,28 @@ mod tests {
         assert!(r.spawned.load(Ordering::Relaxed) <= 2);
     }
 }
+}
+
+#[cfg(feature = "rustdecoder")]
+pub use imp::*;
+
+#[cfg(not(feature = "rustdecoder"))]
+mod stub {
+    use std::path::{Path, PathBuf};
+    use rf_win::thumbs::Bgra;
+
+    pub fn handles(_path: &Path) -> bool {
+        false
+    }
+    pub fn is_video_file(_path: &Path) -> bool {
+        false
+    }
+    pub fn set_helper_exe(_path: PathBuf) {}
+    pub fn register() {}
+    pub fn thumbnail(_path: &Path, _size: u32) -> Option<Bgra> {
+        None
+    }
+}
+
+#[cfg(not(feature = "rustdecoder"))]
+pub use stub::*;

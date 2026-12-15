@@ -1,3 +1,9 @@
+> [!NOTE]
+> **Enterprise Edition (`enterprise` build profile):** Zero-Telemetry, GPO-Managed Enterprise File Manager for Windows (designed for regulated environments such as HIPAA and NIST).
+> Built with `--no-default-features --features enterprise` to exclude outbound networking, auto-updaters, peer sharing, and high-risk media/archive parsers at compile time, packaged as a per-machine WiX v4 MSI with ADMX/ADML Group Policy templates.
+> Deploying a desktop file manager binary alone does not make an organization HIPAA-compliant.
+> See [ENTERPRISE.md](ENTERPRISE.md) for architecture and build instructions, and [packaging/enterprise/docs/GPO-DEPLOYMENT.md](packaging/enterprise/docs/GPO-DEPLOYMENT.md) for Active Directory and Intune deployment.
+
 <p align="center">
   <b>English</b> ·
   <a href="README.zh-CN.md">简体中文</a> ·

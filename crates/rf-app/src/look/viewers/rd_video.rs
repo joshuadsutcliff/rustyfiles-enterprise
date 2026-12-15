@@ -4,10 +4,13 @@
 //! area, the way the Media Foundation route does it. Whatever rustdecoder cannot open falls back
 //! to the routes `video.rs` has always used.
 
+#[cfg(feature = "rustdecoder")]
+mod imp {
 use std::path::Path;
 
 use rustdecoder::mp4::Codec;
-use rustdecoder::window::{Placement, VideoWindow, WindowOptions, WindowState};
+use rustdecoder::window::{Placement, VideoWindow, WindowOptions};
+pub use rustdecoder::window::{WindowEvent, WindowState};
 
 /// The route is on only when `RUSTYFILES_RUSTDECODER=1`.
 pub fn enabled() -> bool {
@@ -111,7 +114,7 @@ impl RdVideo {
         self.w().set_rect(rect[0], rect[1], (rect[2] - rect[0]).max(1) as u32, (rect[3] - rect[1]).max(1) as u32);
     }
 
-    pub fn take_events(&self) -> Vec<rustdecoder::window::WindowEvent> {
+    pub fn take_events(&self) -> Vec<WindowEvent> {
         self.w().take_events()
     }
 }
@@ -145,3 +148,77 @@ mod tests {
         assert_eq!(probe(Path::new("noextension")), None);
     }
 }
+}
+
+#[cfg(feature = "rustdecoder")]
+pub use imp::*;
+
+#[cfg(not(feature = "rustdecoder"))]
+mod stub {
+    use std::path::Path;
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct Probe {
+        pub width: u32,
+        pub height: u32,
+        pub codec: &'static str,
+    }
+
+    pub struct Settings {
+        pub volume: f32,
+        pub muted: bool,
+        pub looping: bool,
+    }
+
+    #[derive(Clone, Default)]
+    pub struct WindowState {
+        pub playing: bool,
+        pub ended: bool,
+        pub position: f64,
+        pub duration: f64,
+        pub video_size: (u32, u32),
+        pub has_audio: bool,
+        pub audio_note: String,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    pub enum WindowEvent {
+        Click,
+        DoubleClick,
+        Wheel(i32),
+        MouseMove,
+        Leave,
+        Closed,
+    }
+
+    pub struct RdVideo;
+
+    pub fn enabled() -> bool {
+        false
+    }
+
+    pub fn probe(_path: &Path) -> Option<Probe> {
+        None
+    }
+
+    impl RdVideo {
+        pub fn open(_path: &Path, _owner: isize, _rect: [i32; 4], _s: &Settings) -> Result<RdVideo, String> {
+            Err("rustdecoder is disabled in this build".into())
+        }
+        pub fn state(&self) -> WindowState {
+            WindowState::default()
+        }
+        pub fn toggle(&self) {}
+        pub fn seek_fraction(&self, _f: f64) {}
+        pub fn set_volume(&self, _v: f32) {}
+        pub fn set_muted(&self, _m: bool) {}
+        pub fn set_looping(&self, _l: bool) {}
+        pub fn reposition(&self, _rect: [i32; 4]) {}
+        pub fn take_events(&self) -> Vec<WindowEvent> {
+            Vec::new()
+        }
+    }
+}
+
+#[cfg(not(feature = "rustdecoder"))]
+pub use stub::*;

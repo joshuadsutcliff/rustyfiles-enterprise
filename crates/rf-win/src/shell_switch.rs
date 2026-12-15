@@ -7,6 +7,8 @@
 //! Explorer back. A running Explorer is never closed from here (on this PC, closing Explorer could hang its process: notes of
 //! 2026-11-12).
 
+#[cfg(feature = "shellguard")]
+mod imp {
 use std::path::{Path, PathBuf};
 
 const WINLOGON: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
@@ -196,3 +198,52 @@ mod tests {
         assert!(!names_guard("explorer.exe", g));
     }
 }
+}
+
+#[cfg(feature = "shellguard")]
+pub use imp::*;
+
+#[cfg(not(feature = "shellguard"))]
+mod stub {
+    use std::path::{Path, PathBuf};
+
+    pub const GUARD_FILE: &str = "rustyfiles-shellguard.exe";
+    pub const GUARD_EVENT: &str = "Local\\rustyfiles-shellguard-escape";
+
+    pub fn guard_next_to(_exe: &Path) -> Option<PathBuf> {
+        None
+    }
+    pub fn value_for(guard: &Path) -> String {
+        format!("\"{}\"", guard.display())
+    }
+    pub fn names_guard(_value: &str, _guard: &Path) -> bool {
+        false
+    }
+    pub fn current() -> Option<String> {
+        None
+    }
+    pub fn is_on(_guard: &Path) -> bool {
+        false
+    }
+    pub fn set(_guard: &Path, _on: bool) -> windows::core::Result<()> {
+        Ok(())
+    }
+    pub fn is_ours(_value: &str) -> bool {
+        false
+    }
+    pub fn explorer_is_shell() -> bool {
+        true
+    }
+    pub fn guard_running() -> bool {
+        false
+    }
+    pub fn start_guard(_guard: &Path) -> std::io::Result<()> {
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "shell replacement is disabled in this build"))
+    }
+    pub fn undo_for_uninstall() -> bool {
+        false
+    }
+}
+
+#[cfg(not(feature = "shellguard"))]
+pub use stub::*;

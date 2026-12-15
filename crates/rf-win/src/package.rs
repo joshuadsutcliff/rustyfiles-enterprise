@@ -29,10 +29,16 @@ pub fn full_name() -> Option<String> {
 /// to the Store (the user, 2026-12-08: "the update check stays, but it should send people to the Store"); it asks the Store
 /// itself, not GitHub, since a release reaches the Store only after its certification. Blocking: off the UI thread. An error when
 /// the Store cannot be asked (a copy that is not from the Store, no network).
+#[cfg(feature = "store-updates")]
 pub fn store_update_available() -> anyhow::Result<bool> {
     let store = windows::Services::Store::StoreContext::GetDefault()?;
     let updates = store.GetAppAndOptionalStorePackageUpdatesAsync()?.join()?;
     Ok(updates.Size()? > 0)
+}
+
+#[cfg(not(feature = "store-updates"))]
+pub fn store_update_available() -> anyhow::Result<bool> {
+    anyhow::bail!("Microsoft Store updates are disabled in this build")
 }
 
 /// The path other programs and Windows are given to start rustyfiles: the registry (default file manager, Start with Windows),

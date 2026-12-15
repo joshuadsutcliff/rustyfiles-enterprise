@@ -994,9 +994,15 @@ unsafe extern "system" fn other_bar_proc(hwnd: windows::Win32::Foundation::HWND,
 /// Explorer's own taskbar window right now (the one of class `Shell_TrayWnd` that Explorer owns): handle, owner, the owner's start
 /// time. `None` when there is none or it cannot be told. A look through the list of windows, made only when an announcement or a
 /// registration needs it.
+#[cfg(feature = "shellguard")]
 fn explorer_tray_id() -> Option<TrayId> {
     let live = rf_shellguard::win::tbwin::list_taskbar_windows().ok()?;
     live.iter().find(|w| w.class == rf_shellguard::tbmodel::PRIMARY && w.explorer && w.start != 0).map(|w| TrayId { hwnd: w.handle, pid: w.pid, start: w.start })
+}
+
+#[cfg(not(feature = "shellguard"))]
+fn explorer_tray_id() -> Option<TrayId> {
+    None
 }
 
 /// The 2 s tick and the taskbar announcement ask the shell watch whether the shell window is another one; the app is told when it is.

@@ -16,6 +16,75 @@ use gpui_kit::assets::IconName as L;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+#[cfg(feature = "player")]
+use rf_player::{AudioSink, Player, PlayerState};
+#[cfg(not(feature = "player"))]
+mod rf_player {
+    #[derive(Clone, Copy, Default)]
+    pub struct FrameRate;
+    impl FrameRate {
+        pub fn as_f64(&self) -> f64 { 0.0 }
+    }
+    #[derive(Clone)]
+    pub struct VideoInfo {
+        pub width: u32,
+        pub height: u32,
+        pub par: (u32, u32),
+        pub frame_rate: FrameRate,
+        pub codec: String,
+        pub pixel_format: String,
+    }
+    #[derive(Clone, Default)]
+    pub struct MediaInfo {
+        pub video: Option<VideoInfo>,
+    }
+    impl MediaInfo {
+        pub fn has_video(&self) -> bool { self.video.is_some() }
+    }
+    #[derive(Clone)]
+    pub struct Media;
+    impl Media {
+        pub fn info(&self) -> MediaInfo { MediaInfo::default() }
+        pub fn duration(&self) -> f64 { 0.0 }
+        pub fn audio(&self, _start: i64, _count: usize, _rate: u32) -> anyhow::Result<Vec<f32>> { anyhow::bail!("disabled") }
+        pub fn frame_at(&self, _t: f64) -> anyhow::Result<()> { anyhow::bail!("disabled") }
+    }
+    pub struct Frame {
+        pub pts: f64,
+    }
+    pub trait AudioSink {}
+    pub struct NullSink;
+    impl NullSink {
+        pub fn new(_rate: u32, _ch: u16) -> Self { Self }
+    }
+    impl AudioSink for NullSink {}
+    #[derive(Clone, Copy, Default)]
+    pub struct PlayerState {
+        pub playing: bool,
+        pub ended: bool,
+        pub position: f64,
+        pub duration: f64,
+    }
+    pub struct Player;
+    impl Player {
+        pub fn new(_media: Media, _sink: Box<dyn AudioSink>) -> Self { Self }
+        pub fn play(&mut self) {}
+        pub fn pause(&mut self) {}
+        pub fn seek(&mut self, _t: f64) {}
+        pub fn set_volume(&mut self, _v: f32) {}
+        pub fn set_mute(&mut self, _m: bool) {}
+        pub fn set_loop(&mut self, _l: bool) {}
+        pub fn state(&self) -> PlayerState { PlayerState::default() }
+        pub fn current_frame(&self) -> Option<Frame> { None }
+    }
+    pub fn open(_path: &std::path::Path) -> anyhow::Result<Media> { anyhow::bail!("rf-player is disabled in this build") }
+    pub fn open_stream(_url: &str, _name: &str) -> anyhow::Result<Media> { anyhow::bail!("rf-player is disabled in this build") }
+    pub fn open_abortable(_path: &std::path::Path, _abort: std::sync::Arc<std::sync::atomic::AtomicBool>) -> anyhow::Result<Media> { anyhow::bail!("rf-player is disabled in this build") }
+    pub fn can_open(_path: &std::path::Path) -> bool { false }
+    pub fn wasapi_sink() -> anyhow::Result<Box<dyn AudioSink>> { anyhow::bail!("rf-player is disabled in this build") }
+    pub fn to_bgra(_frame: &Frame, _w: u32, _h: u32) -> Vec<u8> { Vec::new() }
+}
+#[cfg(not(feature = "player"))]
 use rf_player::{AudioSink, Player, PlayerState};
 
 use super::rd_video;
@@ -339,7 +408,7 @@ pub struct MediaView {
     rd_fallback: Option<Kind>,
     rd_opening: bool,
     rd_rect: Option<[i32; 4]>,
-    rd_state: Option<rustdecoder::window::WindowState>,
+    rd_state: Option<rd_video::WindowState>,
     /// The video's own window reported a double click: the next render toggles fullscreen (it
     /// has the window).
     want_fullscreen: bool,
@@ -512,7 +581,7 @@ impl MediaView {
                 let Some(rd) = v.rd.as_ref() else { return false };
                 let st = rd.state();
                 let events = rd.take_events();
-                let coarse = |s: &rustdecoder::window::WindowState| ((s.position * 10.0) as i64, s.playing, s.ended, (s.duration * 10.0) as i64);
+                let coarse = |s: &rd_video::WindowState| ((s.position * 10.0) as i64, s.playing, s.ended, (s.duration * 10.0) as i64);
                 if v.rd_state.as_ref().is_none_or(|o| coarse(o) != coarse(&st)) {
                     cx.notify();
                 }
@@ -531,20 +600,20 @@ impl MediaView {
                         // the popup swallows the pointer, so what the viewer's own root does for the
                         // other routes (click plays, double click is fullscreen, the wheel is the
                         // volume, moving shows the controls) is done here from the popup's events
-                        rustdecoder::window::WindowEvent::Click => v.toggle_play(cx),
+                        rd_video::WindowEvent::Click => v.toggle_play(cx),
                         // the second half of a double click: its first click's toggle is taken back
-                        rustdecoder::window::WindowEvent::DoubleClick => {
+                        rd_video::WindowEvent::DoubleClick => {
                             v.toggle_play(cx);
                             v.want_fullscreen = true;
                             cx.notify();
                         }
-                        rustdecoder::window::WindowEvent::Wheel(d) => {
+                        rd_video::WindowEvent::Wheel(d) => {
                             v.set_volume(v.volume + 0.04 * d as f32 / 120.0, cx);
                             v.show_controls(cx);
                         }
-                        rustdecoder::window::WindowEvent::MouseMove => v.show_controls(cx),
-                        rustdecoder::window::WindowEvent::Leave => v.arm_hide(cx),
-                        rustdecoder::window::WindowEvent::Closed => {}
+                        rd_video::WindowEvent::MouseMove => v.show_controls(cx),
+                        rd_video::WindowEvent::Leave => v.arm_hide(cx),
+                        rd_video::WindowEvent::Closed => {}
                     }
                 }
                 true

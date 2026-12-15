@@ -240,6 +240,11 @@ impl Preview {
     /// The thumbnail to draw for `e`: its own once loaded; meanwhile, for a short while, the
     /// previous one (arrow-keying through photos shouldn't flash an icon between them).
     fn thumb_or_hold(&mut self, dir: &Path, e: &Entry, size: u32, cx: &mut Context<Self>) -> Option<std::sync::Arc<RenderImage>> {
+        if !rf_win::enterprise_policy::active().removable_media_preview_enabled()
+            && rf_win::drives::is_removable(dir)
+        {
+            return None;
+        }
         // an item inside an archive: its extracted copy, once there
         let copy_dir = self
             .archive_copy
@@ -319,7 +324,17 @@ impl Preview {
                 // (right-to-left lines and Markdown blocks are drawn by `rtl_markdown`: the toolkit lays them out left to right)
                 .when(is_table(&e), |d| d.child(table_preview("ql-table", &text, &e.ext, &p)))
                 .when(!is_markdown(&e) && !is_table(&e), |d| d.font_family("Cascadia Mono").child(crate::look::viewers::rtl_markdown::plain_text(&text, window, cx)))
-                .when(is_markdown(&e), |d| d.child(gpui_kit::component::text::TextView::markdown("ql-md", text.clone()).markdown_extensions(crate::look::viewers::rtl_markdown::extensions())))
+                .when(is_markdown(&e), |d| {
+                    d.child(
+                        gpui_kit::component::text::TextView::markdown("ql-md", text.clone())
+                            .markdown_extensions(crate::look::viewers::rtl_markdown::extensions())
+                            .on_link_click(|url, ev, window, cx| {
+                                if crate::look::viewers::rtl_markdown::click_opens(ev) {
+                                    crate::look::viewers::rtl_markdown::open_link(url, window, cx);
+                                }
+                            }),
+                    )
+                })
                 .into_any_element()
         } else {
             self.hide_host();
@@ -507,6 +522,11 @@ impl Preview {
 
     /// Audio / video with no Windows preview handler: our own player.
     fn playable(&self, path: &Path, e: &Entry) -> bool {
+        if !rf_win::enterprise_policy::active().removable_media_preview_enabled()
+            && rf_win::drives::is_removable(path)
+        {
+            return false;
+        }
         !e.is_dir() && !e.is_cloud_placeholder() && matches!(icons::category(e), Category::Video | Category::Audio) && rf_win::preview_host::is_playable(path)
     }
 
@@ -728,6 +748,12 @@ impl Preview {
     /// Whether `path` should go to a Windows preview handler (Office, PDF, video, fonts…):
     /// everything we don't preview ourselves, when a handler is registered.
     fn wants_handler(&mut self, path: &Path, e: &Entry, cx: &mut Context<Self>) -> bool {
+        let policy = rf_win::enterprise_policy::active();
+        if !policy.preview_handlers_enabled()
+            || (!policy.removable_media_preview_enabled() && rf_win::drives::is_removable(path))
+        {
+            return false;
+        }
         if e.is_dir() || e.is_cloud_placeholder() || matches!(icons::category(e), Category::Image) || is_text_like(e) {
             return false;
         }
@@ -945,7 +971,9 @@ impl Preview {
             }
         }
         if let Some((path, e)) = &self.target {
-            if !e.is_dir() && is_text_like(e) && e.size > 0 && !e.is_cloud_placeholder() && (!in_archive || e.size <= crate::archive_view::PREVIEW_EXTRACT_MAX) {
+            let removable_blocked = !rf_win::enterprise_policy::active().removable_media_preview_enabled()
+                && rf_win::drives::is_removable(path);
+            if !removable_blocked && !e.is_dir() && is_text_like(e) && e.size > 0 && !e.is_cloud_placeholder() && (!in_archive || e.size <= crate::archive_view::PREVIEW_EXTRACT_MAX) {
                 let path = path.clone();
                 let p2 = path.clone();
                 let md = is_markdown(e);
@@ -1253,7 +1281,17 @@ impl Render for Preview {
                         // (right-to-left lines and Markdown blocks are drawn by `rtl_markdown`: the toolkit lays them out left to right)
                         .when(is_table(&e), |d| d.p_0().child(table_preview("pv-table", text, &e.ext, &p)))
                         .when(!md && !is_table(&e), |d| d.font_family("Cascadia Mono").text_color(p.text_secondary).child(crate::look::viewers::rtl_markdown::plain_text(text, window, cx)))
-                        .when(md, |d| d.child(gpui_kit::component::text::TextView::markdown("pv-md", text.clone()).markdown_extensions(crate::look::viewers::rtl_markdown::extensions()))),
+                        .when(md, |d| {
+                            d.child(
+                                gpui_kit::component::text::TextView::markdown("pv-md", text.clone())
+                                    .markdown_extensions(crate::look::viewers::rtl_markdown::extensions())
+                                    .on_link_click(|url, ev, window, cx| {
+                                        if crate::look::viewers::rtl_markdown::click_opens(ev) {
+                                            crate::look::viewers::rtl_markdown::open_link(url, window, cx);
+                                        }
+                                    }),
+                            )
+                        }),
                 );
             }
         }

@@ -3,6 +3,8 @@
 //! inside the app they travel as `PathBuf`s, so backslashes that `Path::join` adds are
 //! normalized here. Blocking: call off the UI thread.
 
+#[cfg(feature = "wininet")]
+mod imp {
 use std::path::Path;
 
 use rf_core::Entry;
@@ -377,3 +379,74 @@ mod tests {
         let _ = std::fs::remove_file(dest);
     }
 }
+}
+
+#[cfg(feature = "wininet")]
+pub use imp::*;
+
+#[cfg(not(feature = "wininet"))]
+mod stub {
+    use std::path::{Path, PathBuf};
+    use rf_core::Entry;
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct FtpUrl {
+        pub host: String,
+        pub port: u16,
+        pub user: Option<String>,
+        pub pass: Option<String>,
+        pub path: String,
+    }
+
+    pub fn is_ftp(_p: &Path) -> bool {
+        false
+    }
+
+    pub fn is_remote(p: &Path) -> bool {
+        crate::sftp::is_sftp(p)
+    }
+
+    fn disabled() -> std::io::Error {
+        std::io::Error::new(std::io::ErrorKind::Unsupported, "FTP is disabled in this build")
+    }
+
+    pub fn list(_url: &str) -> std::io::Result<Vec<Entry>> {
+        Err(disabled())
+    }
+
+    pub fn child_url(dir_url: &str, name: &str) -> String {
+        let base = dir_url.replace('\\', "/");
+        if base.ends_with('/') { format!("{base}{name}") } else { format!("{base}/{name}") }
+    }
+
+    pub fn delete(_url: &str, _is_dir: bool) -> std::io::Result<()> {
+        Err(disabled())
+    }
+
+    pub fn rename(_url: &str, _new_name: &str) -> std::io::Result<()> {
+        Err(disabled())
+    }
+
+    pub fn make_dir(_dir_url: &str, _name: &str) -> std::io::Result<()> {
+        Err(disabled())
+    }
+
+    pub fn download_into(_url: &str, _is_dir: bool, _dest_dir: &Path) -> std::io::Result<PathBuf> {
+        Err(disabled())
+    }
+
+    pub fn upload_tree(_local: &Path, _dir_url: &str) -> std::io::Result<()> {
+        Err(disabled())
+    }
+
+    pub fn download(_url: &str, _dest: &Path) -> std::io::Result<()> {
+        Err(disabled())
+    }
+
+    pub fn upload(_local: &Path, _dir_url: &str) -> std::io::Result<()> {
+        Err(disabled())
+    }
+}
+
+#[cfg(not(feature = "wininet"))]
+pub use stub::*;

@@ -42,6 +42,7 @@ pub mod docs;
 pub mod drives;
 pub mod encoding;
 pub mod engine_guard;
+pub mod enterprise_policy;
 pub mod fastcopy;
 pub mod fastdelete;
 pub mod fastrecycle;
@@ -119,9 +120,13 @@ pub mod sysstatus;
 pub mod shortcut;
 pub mod internet_shortcut;
 pub mod app_icon;
+#[cfg(feature = "convert")]
 pub mod convert;
+#[cfg(feature = "convert")]
 pub mod convert_audio;
+#[cfg(feature = "convert")]
 pub mod convert_video;
+#[cfg(feature = "convert")]
 pub mod convert_documents;
 pub mod device_eject;
 pub mod scrollbars;
@@ -175,6 +180,7 @@ pub use listing::{ListError, has_subfolder, list_dir, stat_entry};
 
 /// Milliseconds since Explorer's process was created (the one whose taskbar it is). `None` without an Explorer taskbar. For the
 /// start-up timing at sign-in: Explorer is the first thing of the desktop Windows starts, so this is "how long after the sign-in".
+#[cfg(feature = "shellguard")]
 pub fn explorer_age_ms() -> Option<u64> {
     use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
     let live = rf_shellguard::win::tbwin::list_taskbar_windows().ok()?;
@@ -182,6 +188,11 @@ pub fn explorer_age_ms() -> Option<u64> {
     let now = unsafe { GetSystemTimePreciseAsFileTime() };
     let now = ((now.dwHighDateTime as u64) << 32) | now.dwLowDateTime as u64;
     Some(now.saturating_sub(start) / 10_000)
+}
+
+#[cfg(not(feature = "shellguard"))]
+pub fn explorer_age_ms() -> Option<u64> {
+    None
 }
 
 /// Milliseconds since this process was created (start-up timing).

@@ -10,9 +10,40 @@ use std::path::PathBuf;
 const MAX_BYTES: u64 = 1 << 20;
 const NAME: &str = "rustyfiles.log";
 
-/// Where the log is written (None without a settings folder).
+/// Whether local file logging (`rustyfiles.log`, `crash.log`) is allowed by enterprise policy.
+pub fn local_logging_enabled() -> bool {
+    rf_win::enterprise_policy::active().local_logging_enabled()
+}
+
+/// Initializes `env_logger` honoring `AuditLogLevel` and `DisableLocalLogging` policies.
+pub fn init_logger(default_filter: &str) {
+    let policy = rf_win::enterprise_policy::active();
+    let filter = if cfg!(feature = "policy") {
+        if policy.audit_log_level == rf_core::enterprise_policy::AuditLogLevel::Off {
+            "off".to_string()
+        } else {
+            std::env::var("RUST_LOG")
+                .ok()
+                .filter(|f| !f.trim().is_empty())
+                .unwrap_or_else(|| policy.audit_log_level.as_str().to_string())
+        }
+    } else {
+        std::env::var("RUST_LOG")
+            .ok()
+            .filter(|f| !f.trim().is_empty())
+            .or_else(filter_override)
+            .unwrap_or_else(|| default_filter.to_string())
+    };
+    env_logger::Builder::new()
+        .parse_filters(&filter)
+        .target(env_logger::Target::Pipe(Box::new(Tee::new())))
+        .format_timestamp_millis()
+        .init();
+}
+
+/// Where the log is written (None without a settings/state folder).
 pub fn path() -> Option<PathBuf> {
-    crate::settings::app_dir().map(|d| d.join(NAME))
+    crate::settings::state_data_dir().map(|d| d.join(NAME))
 }
 
 /// The file whose first line is the log filter when `RUST_LOG` is not set (`rf_app::dock=debug` and the like). WHY A FILE: the shell
@@ -22,7 +53,7 @@ const FILTER_FILE: &str = "log-filter.txt";
 
 /// The filter from [`FILTER_FILE`]: its first line that is not empty and not a `#` comment, at most 500 characters.
 pub fn filter_override() -> Option<String> {
-    let text = std::fs::read_to_string(crate::settings::app_dir()?.join(FILTER_FILE)).ok()?;
+    let text = std::fs::read_to_string(crate::settings::state_data_dir()?.join(FILTER_FILE)).ok()?;
     filter_from(&text)
 }
 
@@ -32,7 +63,10 @@ fn filter_from(text: &str) -> Option<String> {
 
 /// Writes the filter (`off` or an empty one removes the file).
 pub fn set_filter_override(filter: &str) -> std::io::Result<()> {
-    let dir = crate::settings::app_dir().ok_or_else(|| std::io::Error::other("no settings folder"))?;
+    if !local_logging_enabled() {
+        return Ok(());
+    }
+    let dir = crate::settings::state_data_dir().ok_or_else(|| std::io::Error::other("no settings folder"))?;
     let file = dir.join(FILTER_FILE);
     let filter = filter.trim();
     if filter.is_empty() || filter == "off" {
@@ -56,13 +90,16 @@ pub struct Tee {
 
 impl Tee {
     pub fn new() -> Tee {
-        let path = path();
+        let path = if local_logging_enabled() { path() } else { None };
         let mut t = Tee { file: None, path, written: 0, echo: true };
         t.open();
         t
     }
 
     fn open(&mut self) {
+        if !local_logging_enabled() {
+            return;
+        }
         let Some(path) = &self.path else { return };
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);

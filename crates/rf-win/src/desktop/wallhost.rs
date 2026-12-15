@@ -480,7 +480,10 @@ fn ensure_started() {
     if let Some(mut stale) = g.take() && let Some(join) = stale.join.take() {
         let _ = join.join();
     }
+    #[cfg(feature = "shellguard")]
     let build = rf_shellguard::winro::build().and_then(|s| parse_build_number(&s));
+    #[cfg(not(feature = "shellguard"))]
+    let build: Option<u32> = None;
     let layout = layout_for_build(build);
     LAYOUT_CODE.store(layout.code(), Ordering::Release);
 

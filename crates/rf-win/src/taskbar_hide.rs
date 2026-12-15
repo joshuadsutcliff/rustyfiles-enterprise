@@ -19,6 +19,8 @@
 //! through `rf_shellguard::tbfakes` (the same controller against a pretend desktop). `tests` here cover the pure parts only and
 //! never start the thread.
 
+#[cfg(feature = "shellguard")]
+mod imp {
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -928,3 +930,69 @@ mod tests {
         assert!(!cached_autohide(None, None, false));
     }
 }
+}
+
+#[cfg(feature = "shellguard")]
+pub use imp::*;
+
+#[cfg(not(feature = "shellguard"))]
+mod stub {
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    use crate::dock::layout::DockEdge;
+
+    pub const GUARD_FILE: &str = "rustyfiles-shellguard.exe";
+
+    #[derive(Clone, Debug)]
+    pub struct Config {
+        pub state_dir: PathBuf,
+        pub guard_exe: PathBuf,
+        pub band_px: Option<i32>,
+        pub band_known: bool,
+    }
+
+    pub fn guard_next_to_exe() -> PathBuf {
+        PathBuf::from(GUARD_FILE)
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Fault {
+        GuardMissing,
+        GuardNotConfirmed,
+        GuardLost,
+        RecordNotSaved,
+    }
+
+    pub struct TaskbarHider;
+
+    impl TaskbarHider {
+        pub fn start(_cfg: Config) -> Result<TaskbarHider, String> {
+            Err("taskbar hiding is disabled in this build".into())
+        }
+
+        pub fn start_on(_cfg: Config, _edge: DockEdge) -> Result<TaskbarHider, String> {
+            Err("taskbar hiding is disabled in this build".into())
+        }
+
+        pub fn set_wanted(&self, _on: bool) {}
+        pub fn set_band(&self, _band_px: Option<i32>) {}
+        pub fn set_band_on(&self, _band_px: Option<i32>, _edge: DockEdge) {}
+        pub fn set_other_bands(&self, _bands: Vec<(String, i32)>) {}
+        pub fn in_force(&self) -> bool {
+            false
+        }
+        pub fn fault(&self) -> Option<Fault> {
+            None
+        }
+        pub fn stop(self, _wait: Duration) {}
+        pub fn finish(self, _wait: Duration) {}
+    }
+
+    pub fn stale_record_present(_state_dir: &Path) -> bool {
+        false
+    }
+}
+
+#[cfg(not(feature = "shellguard"))]
+pub use stub::*;

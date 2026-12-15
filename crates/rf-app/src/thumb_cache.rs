@@ -75,7 +75,7 @@ pub fn register(cache: WeakEntity<ImageCache>, stats: Arc<CacheStats>, cx: &mut 
 /// The byte budget a cache works with (the default when there is no setting yet, e.g. in a process
 /// that has no settings global).
 pub fn budget(cx: &App) -> usize {
-    thumbcache::budget_bytes(cx.try_global::<Settings>().and_then(|s| s.thumb_cache_mb))
+    rf_win::enterprise_policy::active().thumb_cache_budget_bytes(cx.try_global::<Settings>().and_then(|s| s.thumb_cache_mb))
 }
 
 /// (bytes charged, pictures tracked, caches alive) over every cache.
@@ -113,7 +113,8 @@ pub fn cards(p: &Palette, s: &Settings, cx: &App) -> Vec<AnyElement> {
         // (each window has its own cache with its own share of the limit: the sum can pass it)
         now = format!("{now} · {caches} {}", t!("önbellek toplamı"));
     }
-    if let Some((files, disk_bytes)) = rf_win::thumb_disk::usage().filter(|_| s.thumb_disk_cache) {
+    let eff = s.effective();
+    if let Some((files, disk_bytes)) = rf_win::thumb_disk::usage().filter(|_| eff.thumb_disk_cache) {
         now = format!("{now}. {}: {} {} · {}", t!("Diskte"), files, t!("dosya"), rf_core::format::size(disk_bytes));
     }
     if let Some(c) = cx.try_global::<Registry>().and_then(|r| r.last_clear) {

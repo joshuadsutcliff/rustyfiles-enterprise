@@ -357,7 +357,11 @@ static STORE: RwLock<Option<Arc<Store>>> = RwLock::new(None);
 /// Called by the app when it starts and whenever the settings change: where the files live, whether the cache is on, its limit.
 /// The same folder keeps its `Store` (its counters), only the limit is updated.
 pub fn configure(dir: Option<PathBuf>, enabled: bool, limit_mb: u64) {
-    let want = if enabled { dir } else { None };
+    let want = if enabled && !crate::enterprise_policy::active().disable_thumb_cache {
+        dir
+    } else {
+        None
+    };
     let limit = limit_mb.saturating_mul(1024 * 1024);
     let mut s = STORE.write();
     match (&*s, want) {

@@ -341,7 +341,7 @@ struct Usage {
 static USAGE: std::sync::LazyLock<Mutex<Usage>> = std::sync::LazyLock::new(|| Mutex::new(Usage::default()));
 
 fn usage_path() -> Option<PathBuf> {
-    crate::settings::app_dir().map(|d| d.join("quicksearch.json"))
+    crate::settings::state_data_dir().map(|d| d.join("quicksearch.json"))
 }
 
 fn now_secs() -> u64 {
@@ -363,6 +363,12 @@ fn file_stamp(path: Option<PathBuf>) -> Option<SystemTime> {
 /// main app's file search at the next keystroke, not at the next start). Two looks at a file's date for every search.
 fn with_store<R>(f: impl FnOnce(&mut Usage) -> R) -> R {
     let mut u = USAGE.lock().unwrap();
+    if rf_win::enterprise_policy::active().disable_history {
+        u.map.clear();
+        u.picks.clear();
+        u.loaded = true;
+        return f(&mut u);
+    }
     let stamps = [file_stamp(usage_path()), file_stamp(picks_path())];
     if !u.loaded || u.stamps != stamps {
         u.loaded = true;
@@ -397,6 +403,9 @@ pub(crate) fn remember_for(query: &str, item: &Item) {
 }
 
 pub(crate) fn remember(item: &Item) {
+    if rf_win::enterprise_policy::active().disable_history {
+        return;
+    }
     // a typed web search or calculation is not something to offer again (and stays off the disk)
     if matches!(item.target, Target::Web { .. } | Target::Calc { .. }) {
         return;
@@ -468,7 +477,7 @@ const PICK_HALF_DAYS: f64 = 60.0;
 const BEST_MIN: f64 = 0.5;
 
 fn picks_path() -> Option<PathBuf> {
-    crate::settings::app_dir().map(|d| d.join("quicksearch-picks.json"))
+    crate::settings::state_data_dir().map(|d| d.join("quicksearch-picks.json"))
 }
 
 /// The picks file (a query whose entry this version cannot read does not cost the others).
@@ -559,6 +568,9 @@ pub(crate) fn best_is_a_file(query: &str) -> bool {
 /// Keeps the choice of `target` for the typed `query` (not a web search, not without a query). The use count is another matter
 /// ([`remember`]).
 pub(crate) fn remember_pick(query: &str, target: &Target) {
+    if rf_win::enterprise_policy::active().disable_history {
+        return;
+    }
     if matches!(target, Target::Web { .. } | Target::Calc { .. }) {
         return;
     }
@@ -1235,7 +1247,8 @@ impl QuickSearch {
         let generation = self.generation;
         let query = self.input.read(cx).value().to_string();
         let s = cx.global::<Settings>();
-        let (engine, with_bookmarks, index_on, show_recent) = (s.web_search, s.quick_search_bookmarks, s.name_index, s.quick_search_recent);
+        let show_recent = s.effective().quick_search_recent;
+        let (engine, with_bookmarks, index_on) = (s.web_search, s.quick_search_bookmarks, s.name_index);
         let work = cx.background_spawn(async move { search(&query, engine, with_bookmarks, index_on, show_recent) });
         self._search = Some(cx.spawn(async move |this, cx| {
             let found = work.await;

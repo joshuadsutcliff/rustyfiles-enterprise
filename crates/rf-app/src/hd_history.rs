@@ -41,6 +41,9 @@ pub fn generation() -> u64 {
 
 /// The entries, newest first.
 pub fn load() -> Vec<Entry> {
+    if rf_win::enterprise_policy::active().disable_history {
+        return Vec::new();
+    }
     file().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
@@ -66,6 +69,9 @@ pub fn with_entry(mut list: Vec<Entry>, e: Entry) -> Vec<Entry> {
 
 /// Adds a finished download.
 pub fn record(e: Entry) {
+    if rf_win::enterprise_policy::active().disable_history {
+        return;
+    }
     save(&with_entry(load(), e));
 }
 

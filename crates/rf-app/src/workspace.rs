@@ -908,7 +908,10 @@ impl From<Option<Location>> for WindowStart {
 }
 
 pub(crate) fn can_restore_win_e_session(prefs: &crate::settings::Settings) -> bool {
-    prefs.run_in_background && prefs.startup == crate::settings::StartupPref::Continue && !prefs.session_tabs.is_empty()
+    !rf_win::enterprise_policy::active().disable_history
+        && prefs.run_in_background
+        && prefs.startup == crate::settings::StartupPref::Continue
+        && !prefs.session_tabs.is_empty()
 }
 
 fn launch_window_start(msg: &str, has_browser_window: bool, loc: Location, prefs: &crate::settings::Settings) -> WindowStart {
@@ -1500,7 +1503,7 @@ impl Workspace {
                 let a = named.active.min(this.tabs.len() - 1);
                 this.activate(a, window, cx);
             }
-            None if prefs.startup == crate::settings::StartupPref::Continue && !prefs.session_tabs.is_empty() => {
+            None if !rf_win::enterprise_policy::active().disable_history && prefs.startup == crate::settings::StartupPref::Continue && !prefs.session_tabs.is_empty() => {
                 this.append_session_tabs(&prefs.session_tabs, &prefs.session_panes, window, cx);
                 this.apply_marks(0, &prefs.session_tab_marks);
                 let a = prefs.session_active.min(this.tabs.len() - 1);
@@ -1624,7 +1627,7 @@ impl Workspace {
         pk.filter_ix.set(ix);
         let patterns = pk.patterns();
         // Save: the name's extension follows the chosen type, as in Windows' own dialog (issue 424)
-        if pk.req.mode == rustyfiles_dialog::proto::Mode::Save {
+        if pk.req.mode == crate::picker::Mode::Save {
             let typed = pk.name.read(cx).value().to_string();
             if let Some(name) = crate::picker::renamed_for_type(&typed, &before, &patterns) {
                 pk.name.update(cx, |st, cx| st.set_value(name, window, cx));
@@ -1646,13 +1649,20 @@ impl Workspace {
         if let Some(placement) = &placement {
             cx.default_global::<MainPlacements>().0.insert(window.window_handle().window_id(), placement.clone());
         }
-        let (tabs, panes, marks) = self.session_now(cx);
+        let save_tabs = !rf_win::enterprise_policy::active().disable_history;
+        let (tabs, panes, marks) = if save_tabs {
+            self.session_now(cx)
+        } else {
+            (Vec::new(), Vec::new(), Vec::new())
+        };
         let active = self.active;
         cx.update_global::<crate::settings::Settings, _>(|s, _| {
-            s.session_tabs = tabs;
-            s.session_panes = panes;
-            s.session_tab_marks = marks;
-            s.session_active = active;
+            if save_tabs {
+                s.session_tabs = tabs;
+                s.session_panes = panes;
+                s.session_tab_marks = marks;
+                s.session_active = active;
+            }
             if let Some(placement) = placement {
                 placement.apply(s);
             }
@@ -2686,7 +2696,7 @@ impl Workspace {
 
     /// The command palette (Ctrl+Shift+P), with past folders among the commands unless the setting turned that off.
     fn toggle_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let with_folders = cx.global::<crate::settings::Settings>().palette_folder_history;
+        let with_folders = cx.global::<crate::settings::Settings>().effective().palette_folder_history;
         self.toggle_palette(crate::command_palette::PaletteMode::Commands { with_folders }, window, cx)
     }
 
@@ -3243,14 +3253,16 @@ impl Workspace {
         if q.is_empty() {
             return;
         }
-        crate::settings::update(cx, |s| remember_search(&mut s.search_history, &q));
+        if !rf_win::enterprise_policy::active().disable_history {
+            crate::settings::update(cx, |s| remember_search(&mut s.search_history, &q));
+        }
         self.active_tab().clone().update(cx, |v, cx| v.navigate(Location::Search { root, query: q }, cx));
         self.focus_active(window, cx);
     }
 
     /// Under the empty search box: the searches run before (a click runs one again).
     fn render_search_history(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.search_mode || !self.search.read(cx).value().trim().is_empty() {
+        if rf_win::enterprise_policy::active().disable_history || !self.search_mode || !self.search.read(cx).value().trim().is_empty() {
             return None;
         }
         let history = cx.global::<crate::settings::Settings>().search_history.clone();
@@ -4879,10 +4891,20 @@ impl Workspace {
         let has_sel = sel > 0;
         // the Extract button (discussion 677) is for a selection of archives only; worked out only while the button is on, and only for a
         // selection a glance can take in
-        let archives_sel = has_sel
-            && sel <= 200
-            && cx.global::<crate::settings::Settings>().toolbar_extra.iter().any(|k| k == "extract")
-            && tab.selection_paths().iter().all(|p| rf_archive::is_supported(p));
+        let archives_sel = {
+            #[cfg(feature = "archive")]
+            {
+                has_sel
+                    && sel <= 200
+                    && cx.global::<crate::settings::Settings>().toolbar_extra.iter().any(|k| k == "extract")
+                    && tab.selection_paths().iter().all(|p| rf_archive::is_supported(p))
+            }
+            #[cfg(not(feature = "archive"))]
+            {
+                let _ = has_sel;
+                false
+            }
+        };
         // a phone's folder takes a cut, a delete and a paste through Windows' engine (issue 221); its items are not renamed here
         let in_shell = matches!(tab.location(), Location::Shell { .. });
         let can_organize = can_sort_or_filter(tab.location());
@@ -8514,21 +8536,23 @@ impl Render for Workspace {
             self.last_title = title;
         }
         // Keep the saved session current (so it survives a crash or forced shutdown).
-        let (session, panes, marks) = self.session_now(cx);
-        let key = session_key(&session, &panes, &marks);
-        if key != self.last_session && self.picker.is_none() {
-            self.last_session = key;
-            let active = self.active;
-            cx.defer(move |cx| {
-                cx.update_global::<crate::settings::Settings, _>(|s, _| {
-                    s.session_tabs = session;
-                    s.session_panes = panes;
-                    s.session_tab_marks = marks;
-                    s.session_active = active;
+        if !rf_win::enterprise_policy::active().disable_history {
+            let (session, panes, marks) = self.session_now(cx);
+            let key = session_key(&session, &panes, &marks);
+            if key != self.last_session && self.picker.is_none() {
+                self.last_session = key;
+                let active = self.active;
+                cx.defer(move |cx| {
+                    cx.update_global::<crate::settings::Settings, _>(|s, _| {
+                        s.session_tabs = session;
+                        s.session_panes = panes;
+                        s.session_tab_marks = marks;
+                        s.session_active = active;
+                    });
+                    let snapshot = cx.global::<crate::settings::Settings>().clone();
+                    std::thread::spawn(move || snapshot.save());
                 });
-                let snapshot = cx.global::<crate::settings::Settings>().clone();
-                std::thread::spawn(move || snapshot.save());
-            });
+            }
         }
         let tab_state = self.tabs[self.active].clone();
         let content: AnyElement = match &tab_state.right {
@@ -9144,7 +9168,7 @@ impl Render for Workspace {
                                         return;
                                     }
                                     let Some(s) = this.picker() else { return };
-                                    use rustyfiles_dialog::proto::Mode;
+                                    use crate::picker::Mode;
                                     match (k.key.as_str(), s.req.mode) {
                                         ("s", Mode::Save | Mode::Folder) | ("o", Mode::Open | Mode::Folder) => {
                                             cx.stop_propagation();

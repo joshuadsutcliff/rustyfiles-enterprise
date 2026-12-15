@@ -40,6 +40,15 @@ pub struct CompareViewer {
 
 /// The viewer for two files and what the window needs to show it.
 pub(crate) fn open(left: &Path, right: &Path, cx: &mut App) -> (Box<dyn Viewer>, Prepared) {
+    if !rf_win::enterprise_policy::active().removable_media_preview_enabled()
+        && (rf_win::drives::is_removable(left) || rf_win::drives::is_removable(right))
+    {
+        let target = if rf_win::drives::is_removable(left) { left } else { right };
+        let probe = Probe::read(target);
+        let mut info = super::info::InfoCard::default();
+        let prepared = info.prepare(&probe, cx);
+        return (Box::new(info), prepared);
+    }
     let mut v = CompareViewer { left: left.to_path_buf(), right: right.to_path_buf(), view: None };
     let prepared = v.prepare_pair(cx);
     (Box::new(v), prepared)

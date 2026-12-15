@@ -2603,7 +2603,24 @@ impl Settings {
         Self::parse_lenient(text)
     }
 
+    pub fn policy_overlay(&self) -> rf_core::enterprise_policy::PolicyOverlay {
+        rf_core::enterprise_policy::PolicyOverlay {
+            thumb_disk_cache: self.thumb_disk_cache,
+            thumb_cache_mb: self.thumb_cache_mb,
+            palette_folder_history: self.palette_folder_history,
+            quick_search_recent: self.quick_search_recent,
+            recent_arrivals: self.recent_arrivals,
+            look_system_wide: false,
+        }
+    }
+
+    pub fn effective(&self) -> rf_core::enterprise_policy::EffectiveSettings {
+        let policy = rf_win::enterprise_policy::active();
+        self.policy_overlay().apply(&policy)
+    }
+
     pub(crate) fn apply_side_effects(&self) {
+        let eff = self.effective();
         rf_win::dock::layout::set_radius(self.dock_corner_radius as f32);
         rf_win::dock::preview::set_size(self.dock_preview_size.max(1) as f32 / 100.0);
         sync_name_index(self.name_index, &self.index_excluded, self.index_hard_drives, &self.index_drives, &self.index_clouds);
@@ -2621,8 +2638,8 @@ impl Settings {
         crate::background::sync_explorer_catch(self.catch_explorer_windows);
         crate::themes::set(&self.theme_folder);
         rf_win::thumb_disk::configure(
-            local_data_dir().map(|d| d.join("thumbcache")),
-            self.thumb_disk_cache,
+            if eff.thumb_cache_disabled { None } else { local_data_dir().map(|d| d.join("thumbcache")) },
+            eff.thumb_disk_cache,
             rf_core::thumbcache::disk_limit_mb(self.thumb_disk_mb) as u64,
         );
         crate::quick_search::sync(self);
@@ -2660,7 +2677,7 @@ impl Settings {
         COMPACT_ITEMS.store(self.compact_items, Ordering::Relaxed);
         TILE_NAME_LINES.store(self.tile_name_lines.clamp(2, 4), Ordering::Relaxed);
         TILE_SIZE_LINE.store(self.tile_size_line, Ordering::Relaxed);
-        crate::places::RECENT_ARRIVALS.store(self.recent_arrivals, Ordering::Relaxed);
+        crate::places::RECENT_ARRIVALS.store(eff.recent_arrivals, Ordering::Relaxed);
         rf_win::dnd::set_plain_drag(match self.plain_drag {
             PlainDrag::Auto => 0,
             PlainDrag::Move => 1,
@@ -3138,7 +3155,19 @@ pub fn local_data_dir() -> Option<std::path::PathBuf> {
     if let Some(d) = rf_win::portable::data_dir() {
         return Some(d);
     }
-    dirs::data_local_dir().map(|d| d.join("rustyfiles"))
+    let dir_name = if cfg!(feature = "enterprise") { "RustyFilesEnterprise" } else { "rustyfiles" };
+    dirs::data_local_dir().map(|d| d.join(dir_name))
+}
+
+/// Where local runtime state (`rustyfiles.log`, `crash.log`, `jobs/`, `quicksearch*.json`) lives:
+/// `%LOCALAPPDATA%\RustyFilesEnterprise\` in enterprise builds (never Roaming `%APPDATA%`),
+/// or `app_dir()` in upstream builds.
+pub fn state_data_dir() -> Option<std::path::PathBuf> {
+    if cfg!(feature = "enterprise") {
+        local_data_dir()
+    } else {
+        app_dir()
+    }
 }
 
 /// `%APPDATA%\rustyfiles`, or `RUSTYFILES_CONFIG_DIR` when set (portable use, tests).
@@ -3149,6 +3178,9 @@ pub fn app_dir() -> Option<std::path::PathBuf> {
     // the portable copy: its own `data` folder (`rf_win::portable`, issue 71)
     if let Some(d) = rf_win::portable::data_dir() {
         return Some(d);
+    }
+    if cfg!(feature = "enterprise") {
+        return local_data_dir();
     }
     dirs::config_dir().map(|d| d.join("rustyfiles"))
 }
@@ -3464,10 +3496,12 @@ fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool, drives: &[S
             return;
         }
         // a copy with its own settings folder (tests, portable) keeps its index there too
-        let dir = match std::env::var_os("RUSTYFILES_CONFIG_DIR").map(std::path::PathBuf::from).or_else(rf_win::portable::data_dir) {
-            Some(cfg) => cfg.join("index"),
-            None => std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from).join("rustyfiles").join("index"),
-        };
+        let dir = local_data_dir()
+            .unwrap_or_else(|| {
+                let dir_name = if cfg!(feature = "enterprise") { "RustyFilesEnterprise" } else { "rustyfiles" };
+                std::env::temp_dir().join(dir_name)
+            })
+            .join("index");
         // RUSTYFILES_INDEX_ROOTS="E:\;F:\" picks the roots (testing)
         let roots = match std::env::var("RUSTYFILES_INDEX_ROOTS") {
             Ok(v) => v.split(';').filter(|s| !s.is_empty()).map(std::path::PathBuf::from).collect(),

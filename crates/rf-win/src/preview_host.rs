@@ -33,7 +33,7 @@ const PREVIEW_HANDLER_IID: &str = "{8895b1c6-b41f-4c1c-a562-0d564250836f}";
 
 /// CLSID of the preview handler registered for `path`'s type, if any.
 pub fn handler_for(path: &Path) -> Option<GUID> {
-    if stopped_answering(path) {
+    if !crate::enterprise_policy::active().preview_handlers_enabled() || stopped_answering(path) {
         return None;
     }
     let ext = path.extension()?.to_string_lossy().to_string();

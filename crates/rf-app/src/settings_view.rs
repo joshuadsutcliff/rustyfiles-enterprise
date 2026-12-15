@@ -1233,8 +1233,10 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                 let mut cards: Vec<AnyElement> = nav::subs(at.cat).into_iter().enumerate().map(|(i, info)| sub_card(p, i, info)).collect();
                 // "How rustyfiles runs" stands above General's sub-pages: the choice people ask about most (`run_mode`)
                 if at.cat == nav::Cat::General {
-                    cards.insert(0, run_mode_card(p, &s));
-                    cards.insert(1, launch_window_card(p, &s));
+                    cards.insert(0, launch_window_card(p, &s));
+                    if rf_win::enterprise_policy::active().self_registration_enabled() {
+                        cards.insert(0, run_mode_card(p, &s));
+                    }
                 }
                 (cat_name.to_string(), cards)
             }
@@ -1698,6 +1700,9 @@ fn run_mode_card(p: &Palette, s: &Settings) -> AnyElement {
 /// Sets what a mode of [`run_mode_card`] changes: the plain settings at once, what lives in Windows' registry off this thread, the
 /// shell switch through its own question.
 fn choose_run_mode(to: crate::run_mode::Mode, now: crate::run_mode::Facts, guard: Option<std::path::PathBuf>, window: &mut Window, cx: &mut App) {
+    if !rf_win::enterprise_policy::active().self_registration_enabled() {
+        return;
+    }
     let running_as_shell = rf_win::shellhost::mode::detect() == rf_win::shellhost::ShellMode::Shell;
     let plan = crate::run_mode::plan(to, &now, running_as_shell);
     let apply = move |cx: &mut App| {
@@ -5092,25 +5097,29 @@ fn look(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         )),
         switch("dl-pictures-open", p, po, move |_, cx| settings::update(cx, |s| s.look_pictures_open = !po)),
     ));
-    v.push(card(
-        p,
-        L::Monitor,
-        t!("Explorer ve masaüstünde de Boşluk ile önizle"),
-        Some(t!("DirectLook arka planda çalışır ve Windows başladığında açılır (bildirim alanında simge); rustyfiles kapalıyken de")),
-        switch("look-wide", p, l.look_system_wide, {
-            let on = l.look_system_wide;
-            move |_, cx| {
-                look_update(cx, |s| s.look_system_wide = !on);
-                if let Some(exe) = crate::look::ipc::exe() {
-                    if let Err(e) = rf_win::dialogs::set_start_with_windows_as("DirectLook", &exe, &["--background"], !on) {
-                        log::warn!("DirectLook start with Windows: {e}");
+    if rf_win::enterprise_policy::active().system_wide_quick_look_enabled(true) {
+        v.push(card(
+            p,
+            L::Monitor,
+            t!("Explorer ve masaüstünde de Boşluk ile önizle"),
+            Some(t!("DirectLook arka planda çalışır ve Windows başladığında açılır (bildirim alanında simge); rustyfiles kapalıyken de")),
+            switch("look-wide", p, l.look_system_wide, {
+                let on = l.look_system_wide;
+                move |_, cx| {
+                    look_update(cx, |s| s.look_system_wide = !on);
+                    if rf_win::enterprise_policy::active().self_registration_enabled()
+                        && let Some(exe) = crate::look::ipc::exe()
+                    {
+                        if let Err(e) = rf_win::dialogs::set_start_with_windows_as("DirectLook", &exe, &["--background"], !on) {
+                            log::warn!("DirectLook start with Windows: {e}");
+                        }
                     }
+                    crate::look::ipc::send(crate::look::ipc::Msg::Wake, true);
                 }
-                crate::look::ipc::send(crate::look::ipc::Msg::Wake, true);
-            }
-        }),
-    ));
-    if l.look_system_wide && !l.look_ignore_quicklook && crate::look::system::quicklook_running() {
+            }),
+        ));
+    }
+    if l.effective_system_wide() && !l.look_ignore_quicklook && crate::look::system::quicklook_running() {
         v.push(card(
             p,
             L::TriangleAlert,
@@ -5347,16 +5356,21 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         }),
     ]);
     part_at(out.len(), Sub::GeneralStartup);
-    out.extend(vec![
-        // (also at the top of General's own page, above its sub-pages; here the search finds it)
-        run_mode_card(p, s),
-        launch_window_card(p, s),
-        card(
+    // (also at the top of General's own page, above its sub-pages; here the search finds it)
+    if rf_win::enterprise_policy::active().self_registration_enabled() {
+        out.push(run_mode_card(p, s));
+    }
+    out.push(launch_window_card(p, s));
+    if rf_win::enterprise_policy::active().self_registration_enabled() {
+        out.push(card(
             p,
             L::Power,
             t!("Windows başladığında rustyfiles'ı aç"),
             None,
             switch("start-win", p, start_on, move |window, _| {
+                if !rf_win::enterprise_policy::active().self_registration_enabled() {
+                    return;
+                }
                 if let Ok(exe) = std::env::current_exe().map(|e| rf_win::package::launch_path(&e)) {
                     if let Err(e) = rf_win::dialogs::set_start_with_windows(&exe, !start_on) {
                         log::warn!("start with Windows: {e}");
@@ -5364,15 +5378,15 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 }
                 window.refresh();
             }),
-        ),
-        card(
-            p,
-            L::PanelBottom,
-            t!("Pencere kapatılınca arka planda çalışmaya devam et"),
-            Some(t!("Bildirim alanında bir simge kalır; yeni pencere anında açılır")),
-            sw("background", p, s.run_in_background, |s, v| s.run_in_background = v),
-        ),
-    ]);
+        ));
+    }
+    out.push(card(
+        p,
+        L::PanelBottom,
+        t!("Pencere kapatılınca arka planda çalışmaya devam et"),
+        Some(t!("Bildirim alanında bir simge kalır; yeni pencere anında açılır")),
+        sw("background", p, s.run_in_background, |s, v| s.run_in_background = v),
+    ));
     part_at(out.len(), Sub::GeneralOps);
     out.extend(vec![
         card(
@@ -5509,6 +5523,7 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             .into_any_element(),
     ]);
     part_at(out.len(), Sub::Integration);
+    if rf_win::enterprise_policy::active().self_registration_enabled() {
     out.extend(vec![
         card(
             p,
@@ -5536,11 +5551,20 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             sw("catch-explorer", p, s.catch_explorer_windows, |s, v| s.catch_explorer_windows = v),
         ),
     ]);
+    } else {
+        out.push(card(
+            p,
+            L::ExternalLink,
+            t!("Explorer'da açılan klasör pencereleri"),
+            Some(t!("Diskteki bir klasörü gösteren yeni bir Explorer penceresi, onu kim açmış olursa olsun (bir program ya da siz) kapanır ve aynı yer rustyfiles'ta açılır. Bu Bilgisayar ve Denetim Masası gibi disk dışı yerler Explorer'da kalır. rustyfiles çalışırken geçerlidir.")),
+            sw("catch-explorer", p, s.catch_explorer_windows, |s, v| s.catch_explorer_windows = v),
+        ));
+    }
     // The one switch for the jobs that need administrator rights (off by default; crate::admin_helper): Windows asks once when it is
     // turned on, and again when it is turned off (the helper and its task are removed then). Shown once a feature uses it
     // (`admin_helper::OFFERED`), or in a debug build, or when it is on already.
     part_at(out.len(), Sub::Admin);
-    if crate::admin_helper::OFFERED || cfg!(debug_assertions) || crate::admin_helper::ON.load(std::sync::atomic::Ordering::Relaxed) {
+    if rf_win::enterprise_policy::active().admin_helper_enabled() && (crate::admin_helper::is_offered() || cfg!(debug_assertions) || crate::admin_helper::ON.load(std::sync::atomic::Ordering::Relaxed)) {
         let on = crate::admin_helper::ON.load(std::sync::atomic::Ordering::Relaxed);
         let busy = crate::admin_helper::busy();
         let mut row = div().child(card(
@@ -5570,7 +5594,9 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     part_at(out.len(), Sub::Integration);
     // (not in the Store edition: Winlogon would have to start the guard from the package's folder, which changes with every Store
     // update, and a sign-in whose shell is gone falls back to Explorer only through that same guard)
-    if let Some(guard) = std::env::current_exe().ok().and_then(|e| rf_win::shell_switch::guard_next_to(&e)).filter(|_| !rf_win::package::is_packaged()) {
+    if rf_win::enterprise_policy::active().self_registration_enabled()
+        && let Some(guard) = std::env::current_exe().ok().and_then(|e| rf_win::shell_switch::guard_next_to(&e)).filter(|_| !rf_win::package::is_packaged())
+    {
         let on = rf_win::shell_switch::is_on(&guard);
         out.push(card(
             p,
@@ -5578,6 +5604,9 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             t!("Windows kabuğu olarak rustyfiles (deneysel)"),
             Some(t!("Bir sonraki oturum açışından itibaren Explorer yerine rustyfiles'ın masaüstü, dock'u ve Başlat'ı açılır. Kapatıp oturumu yeniden açınca Explorer geri gelir. Bir sorun olursa ya da oturum açarken Shift basılı tutulursa Explorer kendiliğinden açılır.")),
             switch("shell-switch", p, on, move |window, cx| {
+                if !rf_win::enterprise_policy::active().self_registration_enabled() {
+                    return;
+                }
                 let guard = guard.clone();
                 if on {
                     shell_off(&guard);
@@ -5590,7 +5619,9 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     }
     // another program is the folder handler for this user (Discord, 2026-11-29: File Pilot's leftover entry, its program gone, made
     // every folder answer "Application not found", and it also wins over the switch above): said, with a way to take its place
-    if let Some(other) = rf_win::default_fm::other_folder_handler(rf_win::default_fm::CLASSES) {
+    if rf_win::enterprise_policy::active().self_registration_enabled()
+        && let Some(other) = rf_win::default_fm::other_folder_handler(rf_win::default_fm::CLASSES)
+    {
         let who = other.program.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| other.command.clone());
         let mut text = t!("{program} klasörleri açan program olarak kayıtlı: Windows klasörleri onunla açar, rustyfiles'ın varsayılan dosya yöneticisi ayarı geçerli olmaz.").replace("{program}", &who);
         if !other.program_exists {
@@ -5616,6 +5647,7 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     out.extend(archives);
     part_at(out.len(), Sub::Integration);
     // other apps' Open / Save / folder dialogs show rustyfiles (needs rustyfiles_dialog.dll)
+    if cfg!(feature = "dialog") && rf_win::enterprise_policy::active().self_registration_enabled() {
     out.push(card(
         p,
         L::FolderOpen,
@@ -5640,6 +5672,7 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             window.refresh();
         }),
     ));
+    }
     out.push(card(
         p,
         L::Sparkles,
@@ -5776,6 +5809,7 @@ fn open_url(url: &'static str) {
 }
 
 /// Update status and the button that fits it (Settings → About).
+#[cfg(not(feature = "enterprise"))]
 fn update_card(p: &Palette, s: &Settings) -> AnyElement {
     use crate::installer::State;
     let state = crate::installer::state();
@@ -5889,6 +5923,7 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
 }
 
 /// A soft band of light: transparent at both edges, `alpha` in the middle.
+#[cfg(not(feature = "enterprise"))]
 fn glow(c: Hsla, alpha: f32) -> Div {
     let half = |from: f32, to: f32| {
         div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(c.opacity(from), 0.), linear_color_stop(c.opacity(to), 1.)))
@@ -5901,6 +5936,7 @@ fn glow(c: Hsla, alpha: f32) -> Div {
 /// The Store edition's page in the Microsoft Store (Store ID from Partner Center): updates are installed there.
 pub(crate) const STORE_PAGE: &str = "ms-windows-store://pdp/?ProductId=9N240DPGLG00";
 
+#[cfg(not(feature = "enterprise"))]
 pub(crate) fn check_updates_now(cx: &mut App) {
     // (the beta switch as it is now: the check itself runs off this thread)
     crate::installer::set_beta_updates(cx.global::<Settings>().beta_updates);
@@ -5915,6 +5951,7 @@ pub(crate) fn check_updates_now(cx: &mut App) {
 }
 
 /// The card's Download button: the update the check found is downloaded now, off the UI thread.
+#[cfg(not(feature = "enterprise"))]
 fn download_update_now(cx: &mut App) {
     cx.spawn(async move |cx| {
         let run = cx.background_executor().spawn(async { crate::installer::download_available() });
@@ -5960,30 +5997,41 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
     let version = format!("{} {ver}", t!("Sürüm:"));
     let pp = *p;
     let s = cx.global::<Settings>().clone();
-    // the Store edition is updated by the Store: the switches for our own updates have nothing to switch there
-    let own_updates: Vec<AnyElement> = if rf_win::package::is_packaged() {
+    #[cfg(not(feature = "enterprise"))]
+    let update_elements: Vec<AnyElement> = {
+        // the Store edition is updated by the Store: the switches for our own updates have nothing to switch there
+        let own_updates: Vec<AnyElement> = if rf_win::package::is_packaged() {
+            Vec::new()
+        } else {
+            vec![
+                card(
+                    p,
+                    L::Download,
+                    t!("Güncellemeleri kendiliğinden indir"),
+                    Some(t!("Arka planda denetlenir ve indirilir; bir sonraki açılışta uygulanır.")),
+                    sw("auto-upd", p, s.auto_update, |s, v| s.auto_update = v),
+                ),
+                card(
+                    p,
+                    L::Sparkles,
+                    t!("Beta sürümlerini de al"),
+                    Some(if crate::installer::is_beta(env!("CARGO_PKG_VERSION")) && !s.beta_updates {
+                        t!("Bu kopya bir beta sürümüdür: anahtar kapalıyken de sonraki betaları alır, kararlı sürüm çıkınca ona geçer.")
+                    } else {
+                        t!("Yayınlanmadan önce denenen sürümler: yenilikler erken gelir, hatalar da olabilir. Kapalıyken yalnızca kararlı sürümler indirilir.")
+                    }),
+                    sw("beta-upd", p, s.beta_updates, |s, v| s.beta_updates = v),
+                ),
+            ]
+        };
+        let mut elems = vec![update_card(p, &s)];
+        elems.extend(own_updates);
+        elems
+    };
+    #[cfg(feature = "enterprise")]
+    let update_elements: Vec<AnyElement> = {
+        let _ = &s;
         Vec::new()
-    } else {
-        vec![
-        card(
-            p,
-            L::Download,
-            t!("Güncellemeleri kendiliğinden indir"),
-            Some(t!("Arka planda denetlenir ve indirilir; bir sonraki açılışta uygulanır.")),
-            sw("auto-upd", p, s.auto_update, |s, v| s.auto_update = v),
-        ),
-        card(
-            p,
-            L::Sparkles,
-            t!("Beta sürümlerini de al"),
-            Some(if crate::installer::is_beta(env!("CARGO_PKG_VERSION")) && !s.beta_updates {
-                t!("Bu kopya bir beta sürümüdür: anahtar kapalıyken de sonraki betaları alır, kararlı sürüm çıkınca ona geçer.")
-            } else {
-                t!("Yayınlanmadan önce denenen sürümler: yenilikler erken gelir, hatalar da olabilir. Kapalıyken yalnızca kararlı sürümler indirilir.")
-            }),
-            sw("beta-upd", p, s.beta_updates, |s, v| s.beta_updates = v),
-        ),
-        ]
     };
     let mut v = vec![
         about_wordmark(p),
@@ -5994,7 +6042,9 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
             Some(&version),
             button("copy-ver", p, t!("Kopyala"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(format!("rustyfiles {ver}")))),
         ),
-        update_card(p, &s),
+    ];
+    v.extend(update_elements);
+    v.extend([
         section(p, "GitHub"),
         link_row(p, "gh-star", L::Star, t!("GitHub'da yıldız ver"), Some(t!("rustyfiles işinize yarıyorsa başkalarının da bulmasına yardım eder.")), |_, _| open_url(REPO_URL)),
         link_row(p, "coffee", L::Coffee, t!("Geliştiriciye bir kahve ısmarla"), Some(t!("rustyfiles'ı tek başıma geliştiriyorum; her destek, devam etmeme yardım eder.")), |_, _| open_url(crate::installer::DONATE)),
@@ -6012,8 +6062,8 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
         section(p, t!("Yardım ve destek")),
         // in rustyfiles itself: it is a file manager, and the folder opened in File Explorer even with rustyfiles as the default
         // one (issue 1163)
-        link_row(p, "open-log", L::FolderOpen, t!("Kayıt ve ayar klasörünü aç"), settings::app_dir().map(|d| d.display().to_string()).as_deref(), |_, cx| {
-            if let Some(d) = settings::app_dir() {
+        link_row(p, "open-log", L::FolderOpen, t!("Kayıt ve ayar klasörünü aç"), settings::state_data_dir().map(|d| d.display().to_string()).as_deref(), |_, cx| {
+            if let Some(d) = settings::state_data_dir() {
                 crate::open_main_window_in_front(Some(rf_core::history::Location::Path(d)), cx);
             }
         }),
@@ -6050,9 +6100,7 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
             },
             cx,
         ),
-    ];
-    // (after the update card: the wordmark, the version, the update card)
-    v.splice(3..3, own_updates);
+    ]);
     v
 }
 

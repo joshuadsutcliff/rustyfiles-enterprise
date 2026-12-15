@@ -647,6 +647,7 @@ impl FolderView {
         v.push(Item::Separator);
 
         // archives
+        #[cfg(feature = "archive")]
         if mp.compress && !in_archive {
             let compress_icon = icon(L::Archive);
             let quick = cx.global::<crate::settings::Settings>().quick_compress;
@@ -676,6 +677,7 @@ impl FolderView {
             }));
         }
         let extract_from = v.len();
+        #[cfg(feature = "archive")]
         if mp.compress && !items.is_empty() && items.iter().all(|p| rf_archive::is_supported(p)) {
             use crate::status_center::ExtractTo;
             let list = items.to_vec();
@@ -1106,18 +1108,28 @@ impl FolderView {
                 return;
             }
             BarMenu::Compress => {
-                let sel = self.selection_paths();
-                if sel.is_empty() {
-                    return;
+                #[cfg(feature = "archive")]
+                {
+                    let sel = self.selection_paths();
+                    if sel.is_empty() {
+                        return;
+                    }
+                    compress_menu(&sel)
                 }
-                compress_menu(&sel)
+                #[cfg(not(feature = "archive"))]
+                return
             }
             BarMenu::Extract => {
-                let sel = self.selection_paths();
-                if sel.is_empty() || !sel.iter().all(|p| rf_archive::is_supported(p)) {
-                    return;
+                #[cfg(feature = "archive")]
+                {
+                    let sel = self.selection_paths();
+                    if sel.is_empty() || !sel.iter().all(|p| rf_archive::is_supported(p)) {
+                        return;
+                    }
+                    extract_menu(&sel)
                 }
-                extract_menu(&sel)
+                #[cfg(not(feature = "archive"))]
+                return
             }
             BarMenu::More => {
                 // (what it holds: `MORE_KEYS`, less what `more_left_out` takes away)
@@ -1346,58 +1358,70 @@ fn archive_stem(items: &[PathBuf]) -> Option<(PathBuf, String)> {
 /// order: pictures (and one PDF of them), archives, text and documents, PDF pages, tables, audio, video. The right-click menu and
 /// the convert ring (`convert_ring`) both take their rows from here.
 pub(crate) fn convert_rows(items: &[PathBuf]) -> Option<Vec<Item>> {
-    let targets = convert_targets(items);
-    if !targets.is_empty() {
-        let mut rows = convert_menu(items, &targets);
-        // (pictures can also be one PDF: the rows go above the "Shift+click" hint)
-        let at = rows.len().saturating_sub(2);
-        rows.splice(at..at, picture_pdf_rows(items));
-        return Some(rows);
+    #[cfg(feature = "convert")]
+    {
+        let targets = convert_targets(items);
+        if !targets.is_empty() {
+            let mut rows = convert_menu(items, &targets);
+            // (pictures can also be one PDF: the rows go above the "Shift+click" hint)
+            let at = rows.len().saturating_sub(2);
+            rows.splice(at..at, picture_pdf_rows(items));
+            return Some(rows);
+        }
     }
-    let archive_targets = archive_convert_targets(items);
-    if !archive_targets.is_empty() {
-        // archives: into another archive format, each beside itself (the converter's step 1e)
-        return Some(archive_convert_menu(items, &archive_targets));
+    #[cfg(feature = "archive")]
+    {
+        let archive_targets = archive_convert_targets(items);
+        if !archive_targets.is_empty() {
+            // archives: into another archive format, each beside itself (the converter's step 1e)
+            return Some(archive_convert_menu(items, &archive_targets));
+        }
     }
-    // text files: plain text, Markdown and HTML into one another; documents: Markdown, HTML and text into PDF and DOCX; DOCX, EPUB
-    // and ODT into text
-    let text_targets = text_convert_targets(items);
-    let doc_targets = crate::convert_documents::doc_targets(items);
-    if !text_targets.is_empty() || !doc_targets.is_empty() {
-        let mut rows = if text_targets.is_empty() { Vec::new() } else { text_convert_menu(items, &text_targets) };
-        // (what the text rows already offer is not offered twice)
-        let rest: Vec<rf_convert::DocFormat> =
-            doc_targets.into_iter().filter(|f| text_targets.is_empty() || matches!(f, rf_convert::DocFormat::Pdf | rf_convert::DocFormat::Docx)).collect();
-        rows.extend(document_menu(items, &rest));
-        return Some(rows);
+    #[cfg(feature = "convert")]
+    {
+        // text files: plain text, Markdown and HTML into one another; documents: Markdown, HTML and text into PDF and DOCX; DOCX, EPUB
+        // and ODT into text
+        let text_targets = text_convert_targets(items);
+        let doc_targets = crate::convert_documents::doc_targets(items);
+        if !text_targets.is_empty() || !doc_targets.is_empty() {
+            let mut rows = if text_targets.is_empty() { Vec::new() } else { text_convert_menu(items, &text_targets) };
+            // (what the text rows already offer is not offered twice)
+            let rest: Vec<rf_convert::DocFormat> =
+                doc_targets.into_iter().filter(|f| text_targets.is_empty() || matches!(f, rf_convert::DocFormat::Pdf | rf_convert::DocFormat::Docx)).collect();
+            rows.extend(document_menu(items, &rest));
+            return Some(rows);
+        }
+        if crate::convert_documents::all_pdf(items) {
+            return Some(pdf_pages_menu(items));
+        }
+        // tables and data: CSV, XLSX, ODS, JSON... into one another, or into an HTML or a Markdown table
+        let table_targets = table_convert_targets(items);
+        if !table_targets.is_empty() {
+            return Some(table_convert_menu(items, &table_targets));
+        }
+        // audio files: into one another (MP3, AAC, FLAC, WAV)
+        let audio_targets = audio_convert_targets(items);
+        if !audio_targets.is_empty() {
+            return Some(audio_convert_menu(items, &audio_targets));
+        }
+        // videos: into MP4, the sound alone, a GIF or a picture of one frame (Windows' Media Foundation, in a helper process)
+        let video_targets = crate::convert_video::targets(items);
+        return (!video_targets.is_empty()).then(|| crate::convert_video::menu(items, &video_targets));
     }
-    if crate::convert_documents::all_pdf(items) {
-        return Some(pdf_pages_menu(items));
+    #[cfg(not(feature = "convert"))]
+    {
+        let _ = items;
+        None
     }
-    // tables and data: CSV, XLSX, ODS, JSON... into one another, or into an HTML or a Markdown table
-    let table_targets = table_convert_targets(items);
-    if !table_targets.is_empty() {
-        return Some(table_convert_menu(items, &table_targets));
-    }
-    // audio files: into one another (MP3, AAC, FLAC, WAV)
-    let audio_targets = audio_convert_targets(items);
-    if !audio_targets.is_empty() {
-        return Some(audio_convert_menu(items, &audio_targets));
-    }
-    // videos: into MP4, the sound alone, a GIF or a picture of one frame (Windows' Media Foundation, in a helper process)
-    let video_targets = crate::convert_video::targets(items);
-    (!video_targets.is_empty()).then(|| crate::convert_video::menu(items, &video_targets))
 }
 
-/// The picture formats the selection `items` can be converted to; empty when one of them is no picture the converter takes.
-/// Told by the names alone (no disk is asked while the menu is built): a folder named like a picture fails in the work, by name.
+#[cfg(feature = "convert")]
 fn convert_targets(items: &[PathBuf]) -> Vec<rf_convert::PictureFormat> {
     let exts: Vec<String> = items.iter().map(|p| rf_convert::ext_of(p)).collect();
     rf_convert::picture_targets(exts.iter().map(String::as_str))
 }
 
-/// The archive formats a selection of archives can be turned into: zip, 7z and tar.zst, less the one every item already is. Empty
-/// when an item is no archive rustyfiles reads (told by the name, as for pictures).
+#[cfg(feature = "archive")]
 fn archive_convert_targets(items: &[PathBuf]) -> Vec<rf_archive::Format> {
     use rf_archive::Format;
     if items.is_empty() || !items.iter().all(|p| crate::archive_view::is_browsable(p)) {
@@ -1407,22 +1431,43 @@ fn archive_convert_targets(items: &[PathBuf]) -> Vec<rf_archive::Format> {
     [Format::Zip, Format::SevenZ, Format::TarZst].into_iter().filter(|&f| !items.iter().all(|p| is(p, f))).collect()
 }
 
+#[cfg(feature = "archive")]
+fn archive_convert_menu(items: &[PathBuf], targets: &[rf_archive::Format]) -> Vec<Item> {
+    targets
+        .iter()
+        .map(|&format| {
+            let items = items.to_vec();
+            let label = match format {
+                rf_archive::Format::Zip => "ZIP".to_string(),
+                other => other.extension().to_string(),
+            };
+            Item::action(label, icon(L::FileArchive), move |_, cx| {
+                crate::status_center::convert_archives(cx, items.clone(), format)
+            })
+        })
+        .collect()
+}
+
+#[cfg(feature = "convert")]
+mod convert_helpers {
+    use super::*;
+
 /// The text formats the selection `items` can be turned into (`rf_convert::text_targets`); empty when one of them is no text file
 /// of those formats.
-fn text_convert_targets(items: &[PathBuf]) -> Vec<rf_convert::TextFormat> {
+pub(super) fn text_convert_targets(items: &[PathBuf]) -> Vec<rf_convert::TextFormat> {
     let exts: Vec<String> = items.iter().map(|p| rf_convert::ext_of(p)).collect();
     rf_convert::text_targets(exts.iter().map(String::as_str))
 }
 
 /// The audio formats the selection `items` can be converted to (`rf_convert::audio_targets`); empty when one of them is no audio
 /// file the converter reads.
-fn audio_convert_targets(items: &[PathBuf]) -> Vec<rf_convert::AudioFormat> {
+pub(super) fn audio_convert_targets(items: &[PathBuf]) -> Vec<rf_convert::AudioFormat> {
     let exts: Vec<String> = items.iter().map(|p| rf_convert::ext_of(p)).collect();
     rf_convert::audio_targets(exts.iter().map(String::as_str))
 }
 
 /// The "Dönüştür" submenu of audio files: one row a target format; Shift+click asks for the bitrate, rate, channels and the rest first.
-fn audio_convert_menu(items: &[PathBuf], targets: &[rf_convert::AudioFormat]) -> Vec<Item> {
+pub(super) fn audio_convert_menu(items: &[PathBuf], targets: &[rf_convert::AudioFormat]) -> Vec<Item> {
     let mut rows: Vec<Item> = targets
         .iter()
         .map(|&format| {
@@ -1538,7 +1583,7 @@ fn audio_options_dialog(items: Vec<PathBuf>, format: rf_convert::AudioFormat, wi
 
 
 /// The document family's rows (PDF, DOCX, and text from a DOCX / EPUB / ODT): one conversion of each selected file, beside it.
-fn document_menu(items: &[PathBuf], targets: &[rf_convert::DocFormat]) -> Vec<Item> {
+pub(super) fn document_menu(items: &[PathBuf], targets: &[rf_convert::DocFormat]) -> Vec<Item> {
     targets
         .iter()
         .map(|&format| {
@@ -1550,7 +1595,7 @@ fn document_menu(items: &[PathBuf], targets: &[rf_convert::DocFormat]) -> Vec<It
 
 /// A selection of pictures into a PDF: one file with a page a picture, in the selection's name order (and, for more than one
 /// picture, a PDF each). Shift+click asks for the quality first.
-fn picture_pdf_rows(items: &[PathBuf]) -> Vec<Item> {
+pub(super) fn picture_pdf_rows(items: &[PathBuf]) -> Vec<Item> {
     let mut rows = Vec::new();
     for one_file in [true, false] {
         if !one_file && items.len() < 2 {
@@ -1574,7 +1619,7 @@ fn picture_pdf_rows(items: &[PathBuf]) -> Vec<Item> {
 }
 
 /// The pages of PDFs as pictures, one file a page (Shift+click: the resolution first).
-fn pdf_pages_menu(items: &[PathBuf]) -> Vec<Item> {
+pub(super) fn pdf_pages_menu(items: &[PathBuf]) -> Vec<Item> {
     let mut rows: Vec<Item> = crate::convert_documents::PAGE_FORMATS
         .iter()
         .map(|&format| {
@@ -1596,14 +1641,14 @@ fn pdf_pages_menu(items: &[PathBuf]) -> Vec<Item> {
 
 
 /// The table formats the selection `items` can be turned into (`rf_convert::table_targets`); empty when one of them is no table file.
-fn table_convert_targets(items: &[PathBuf]) -> Vec<rf_convert::TableFormat> {
+pub(super) fn table_convert_targets(items: &[PathBuf]) -> Vec<rf_convert::TableFormat> {
     let exts: Vec<String> = items.iter().map(|p| rf_convert::ext_of(p)).collect();
     rf_convert::table_targets(exts.iter().map(String::as_str))
 }
 
 /// The "Dönüştür" submenu of tables: one row a target format. A click converts every selected file beside itself; with Shift held
 /// the formats that have a choice (CSV's separator, JSON's layout) ask first. The last row says so.
-fn table_convert_menu(items: &[PathBuf], targets: &[rf_convert::TableFormat]) -> Vec<Item> {
+pub(super) fn table_convert_menu(items: &[PathBuf], targets: &[rf_convert::TableFormat]) -> Vec<Item> {
     use rf_convert::TableFormat as F;
     let mut rows: Vec<Item> = targets
         .iter()
@@ -1655,7 +1700,7 @@ fn table_options(format: rf_convert::TableFormat, pick: usize) -> rf_convert::Ta
     rf_convert::TableOptions { semicolon: second && format == rf_convert::TableFormat::Csv, compact_json: second && format == rf_convert::TableFormat::Json }
 }
 
-fn text_convert_menu(items: &[PathBuf], targets: &[rf_convert::TextFormat]) -> Vec<Item> {
+pub(super) fn text_convert_menu(items: &[PathBuf], targets: &[rf_convert::TextFormat]) -> Vec<Item> {
     targets
         .iter()
         .map(|&format| {
@@ -1664,25 +1709,12 @@ fn text_convert_menu(items: &[PathBuf], targets: &[rf_convert::TextFormat]) -> V
         })
         .collect()
 }
-
-fn archive_convert_menu(items: &[PathBuf], targets: &[rf_archive::Format]) -> Vec<Item> {
-    targets
-        .iter()
-        .map(|&format| {
-            let items = items.to_vec();
-            let label = match format {
-                rf_archive::Format::Zip => "ZIP".to_string(),
-                other => other.extension().to_string(),
-            };
-            Item::action(label, icon(L::FileArchive), move |_, cx| {
-                crate::status_center::convert_archives(cx, items.clone(), format)
-            })
-        })
-        .collect()
 }
 
-/// The "Dönüştür" submenu: one row a target format. A click converts every selected picture, next to its original, as the
-/// options last chosen say; a click with Shift held asks for the options first (quality, size). The last row says so.
+#[cfg(feature = "convert")]
+use convert_helpers::*;
+
+#[cfg(feature = "convert")]
 fn convert_menu(items: &[PathBuf], targets: &[rf_convert::PictureFormat]) -> Vec<Item> {
     let mut rows: Vec<Item> = targets
         .iter()
@@ -1706,11 +1738,14 @@ fn convert_menu(items: &[PathBuf], targets: &[rf_convert::PictureFormat]) -> Vec
 }
 
 /// The qualities and the longest sides the options dialog offers.
+#[cfg(feature = "convert")]
 const CONVERT_QUALITIES: [u8; 6] = [60, 75, 85, 90, 95, 100];
+#[cfg(feature = "convert")]
 const CONVERT_SIDES: [u32; 5] = [4000, 2560, 1920, 1280, 800];
 
 /// What the options dialog's two rows stand for: the quality at `quality` (the usual 90 when out of range) and the longest side at
 /// `side` (0: the picture's own size).
+#[cfg(feature = "convert")]
 fn convert_options(quality: usize, side: usize, metadata: usize, frames: usize) -> rf_convert::PictureOptions {
     use rf_convert::Metadata;
     rf_convert::PictureOptions {
@@ -1726,9 +1761,9 @@ fn convert_options(quality: usize, side: usize, metadata: usize, frames: usize) 
     }
 }
 
-#[cfg(test)]
-mod convert_tests {
-    use super::{archive_convert_targets, convert_options};
+#[cfg(all(test, feature = "archive"))]
+mod archive_convert_tests {
+    use super::archive_convert_targets;
 
     #[test]
     fn archives_are_offered_the_other_archive_formats() {
@@ -1741,6 +1776,11 @@ mod convert_tests {
         assert!(archive_convert_targets(&[p("a.zip"), p("b.txt")]).is_empty(), "not all archives");
         assert!(archive_convert_targets(&[]).is_empty());
     }
+}
+
+#[cfg(all(test, feature = "convert"))]
+mod convert_tests {
+    use super::convert_options;
 
     #[test]
     fn the_options_rows_stand_for_a_quality_and_a_longest_side() {
@@ -1761,6 +1801,7 @@ mod convert_tests {
 }
 
 /// Shift+click on a target of "Dönüştür": the quality (for a format that has one) and the longest side, then the conversion.
+#[cfg(feature = "convert")]
 fn convert_options_dialog(items: Vec<PathBuf>, format: rf_convert::PictureFormat, window: &mut Window, cx: &mut App) {
     use crate::prompt::{Button, Choice, Kind};
     let quality = std::rc::Rc::new(std::cell::Cell::new(3usize));
@@ -1809,9 +1850,13 @@ fn convert_options_dialog(items: Vec<PathBuf>, format: rf_convert::PictureFormat
     crate::prompt::show_with_checks(title, Some(message), choices, vec![check], vec![go, cancel], reset, window, cx);
 }
 
+#[cfg(feature = "archive")]
+mod archive_helpers {
+    use super::*;
+
 /// The "Sıkıştır" submenu for `items`: the archive dialog, then ZIP, 7z and (with WinRAR) RAR at once. Also the toolbar's Compress
 /// button's menu (discussion 677).
-fn compress_menu(items: &[PathBuf]) -> Vec<Item> {
+pub(super) fn compress_menu(items: &[PathBuf]) -> Vec<Item> {
     let zip_items = items.to_vec();
     let z7_items = items.to_vec();
     let dlg_items = items.to_vec();
@@ -1836,7 +1881,7 @@ fn compress_menu(items: &[PathBuf]) -> Vec<Item> {
 
 /// The "Çıkar" submenu for archives `items`: here, smartly, into a folder of its name, or to a folder chosen. Also the toolbar's
 /// Extract button's menu (discussion 677).
-fn extract_menu(items: &[PathBuf]) -> Vec<Item> {
+pub(super) fn extract_menu(items: &[PathBuf]) -> Vec<Item> {
     use crate::status_center::ExtractTo;
     let list = items.to_vec();
     let act = |label: String, ic: L, to: ExtractTo| {
@@ -1858,7 +1903,7 @@ fn extract_menu(items: &[PathBuf]) -> Vec<Item> {
 }
 
 /// What a click on "Sıkıştır" makes: `None` when it only opens the submenu (or RAR is chosen and WinRAR is gone).
-fn quick_compress_format(q: crate::settings::QuickCompress) -> Option<Option<rf_archive::Format>> {
+pub(super) fn quick_compress_format(q: crate::settings::QuickCompress) -> Option<Option<rf_archive::Format>> {
     use crate::settings::QuickCompress as Q;
     match q {
         Q::Menu => None,
@@ -1872,7 +1917,7 @@ fn quick_compress_format(q: crate::settings::QuickCompress) -> Option<Option<rf_
     }
 }
 
-fn quick_compress(cx: &mut App, items: Vec<PathBuf>, format: Option<rf_archive::Format>) {
+pub(super) fn quick_compress(cx: &mut App, items: Vec<PathBuf>, format: Option<rf_archive::Format>) {
     match format {
         Some(f) => compress(cx, items, f),
         None => {
@@ -2029,6 +2074,10 @@ fn archive_password(dest: PathBuf, finish: Finish, first: Option<String>, window
         cx,
     );
 }
+}
+
+#[cfg(feature = "archive")]
+use archive_helpers::*;
 
 /// Whether a terminal can start in `dir`: not on an FTP site, not on a server's list of shares (`\\server`), and not in an archive
 /// opened like a folder (its top level is the archive file itself). A folder that is only named like an archive is a plain folder.

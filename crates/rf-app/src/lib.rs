@@ -4,13 +4,20 @@ mod actions;
 mod admin_helper;
 mod torrent_choice;
 mod state_api;
+#[cfg(feature = "convert")]
 mod convert_audio;
+#[cfg(feature = "convert")]
 mod convert_cli;
+#[cfg(feature = "convert")]
 mod convert_defaults;
 mod convert_ring;
+#[cfg(feature = "convert")]
 mod convert_table;
+#[cfg(feature = "convert")]
 mod convert_video;
+#[cfg(feature = "convert")]
 mod convert_video_helper;
+#[cfg(feature = "convert")]
 mod convert_documents;
 mod aliases;
 mod app_icon;
@@ -235,12 +242,14 @@ mod placement_tests {
     }
 }
 
-/// Panics are written to %APPDATA%\rustyfiles\crash.log (the app has no console in release).
+/// Panics are written to crash.log in the state folder unless DisableLocalLogging or AuditLogLevel=off is active.
 pub(crate) fn install_panic_log() {
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         rf_win::handover::trace("panic (see crash.log)");
-        if let Some(dir) = crate::settings::app_dir() {
+        if crate::logfile::local_logging_enabled()
+            && let Some(dir) = crate::settings::state_data_dir()
+        {
             let _ = std::fs::create_dir_all(&dir);
             let bt = std::backtrace::Backtrace::force_capture();
             let line = format!(
@@ -281,8 +290,16 @@ pub(crate) enum DialogReg {
 /// together, as at an update, deleted each other's copy), and a registration of ours whose DLL is gone, with no copy to point it at
 /// instead, is removed. Returns whether the registration changed.
 pub(crate) fn dialog_registration(mode: DialogReg) -> anyhow::Result<bool> {
+    if !rf_win::enterprise_policy::active().self_registration_enabled() {
+        return match mode {
+            DialogReg::Follow => Ok(false),
+            DialogReg::Enable => anyhow::bail!("Self-registration is disabled by enterprise policy"),
+        };
+    }
     use rf_win::dialog_reg as reg;
-    let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or_else(|| anyhow::anyhow!("no LOCALAPPDATA"))?).join("rustyfiles").join("dialog");
+    let root = settings::local_data_dir()
+        .ok_or_else(|| anyhow::anyhow!("no LOCALAPPDATA"))?
+        .join("dialog");
     // nothing of ours registered and no copies kept: nothing to follow, and no folder is made (issue 657: the portable copy made
     // %LocalAppData%\rustyfiles at every start)
     if mode == DialogReg::Follow && !root.exists() && !reg::any_ours(reg::CLASSES) {
@@ -778,12 +795,14 @@ pub fn main() {
         std::process::exit(video_thumb_helper::run());
     }
     // `--audio-helper <file> ...`: one audio file converted in a process of its own, nothing else (see convert_audio)
+    #[cfg(feature = "convert")]
     if convert_audio::is_arg(std::env::args().nth(1).as_deref()) {
         let rest: Vec<String> = std::env::args().skip(2).collect();
         std::process::exit(convert_audio::run(&rest));
     }
     // `--convert-video-helper <source> <new file> ...`: the process that converts one video with Windows' Media Foundation, nothing
     // else (see convert_video): no window, no settings, no logging; it answers on stdout and ends with the file
+    #[cfg(feature = "convert")]
     if convert_video_helper::is_arg(std::env::args().nth(1).as_deref()) {
         let rest: Vec<String> = std::env::args().skip(2).collect();
         std::process::exit(convert_video_helper::run(&rest));
@@ -793,11 +812,13 @@ pub fn main() {
         std::process::exit(state_api::cli_main());
     }
     // `convert <files...> --to <format>`: the converter from a terminal or a script, no window (see convert_cli)
+    #[cfg(feature = "convert")]
     if std::env::args().nth(1).as_deref() == Some(convert_cli::ARG) {
         let rest: Vec<String> = std::env::args().skip(2).collect();
         std::process::exit(convert_cli::run(&rest));
     }
     // `--table-helper <file> <format>`: one table file converted in a process of its own, nothing else (see convert_table)
+    #[cfg(feature = "convert")]
     if convert_table::is_arg(std::env::args().nth(1).as_deref()) {
         let rest: Vec<String> = std::env::args().skip(2).collect();
         std::process::exit(convert_table::run(&rest));
@@ -808,21 +829,16 @@ pub fn main() {
     }
     // Velopack (installer / updater): first, it may run an install hook and exit
     installer::startup();
+    // Load and latch enterprise policy before logging, panic hooks, and self-registration checks.
+    let _policy = rf_win::enterprise_policy::init();
     // the id Velopack gives the Start menu / taskbar shortcuts: a pin survives updates
     rf_win::window::set_app_id(installer::window_app_id());
     install_panic_log();
     rf_win::shell::suppress_critical_error_dialogs();
     // before any shell icon/thumbnail work: see keep_gdiplus_alive (loader-lock deadlock)
     rf_win::thumbs::keep_gdiplus_alive();
-    // Logs go to stderr and to rustyfiles.log in the settings folder; override the level with
-    // RUST_LOG, or with log-filter.txt in the settings folder (`logfile::filter_override`: the shell host the guard starts gets no
-    // RUST_LOG of ours). The hybrid renderer (gpui_windows) logs its GPU/CPU switches at info level.
-    let filter = std::env::var("RUST_LOG").ok().filter(|f| !f.trim().is_empty()).or_else(logfile::filter_override).unwrap_or_else(|| "warn,gpui_windows=info,rustyfiles::start=info".to_string());
-    env_logger::Builder::new()
-        .parse_filters(&filter)
-        .target(env_logger::Target::Pipe(Box::new(logfile::Tee::new())))
-        .format_timestamp_millis()
-        .init();
+    // Logs go to stderr and to rustyfiles.log unless suppressed by policy.
+    logfile::init_logger("warn,gpui_windows=info,rustyfiles::start=info");
     start_mark("logging");
     // `rustyfiles --shell-restart [--log=<filter>|--log=off]`: the running shell host (or dock) ends and starts again, the guard does not
     // count it as a crash; with `--log` the new one logs with that filter (kept in log-filter.txt until `--log=off`)
@@ -1023,7 +1039,12 @@ pub fn main() {
     // (nor from a portable copy while the installed one is there: those registrations are the installed copy's, discussion 1208)
     let portable_beside_installed = rf_win::portable::data_dir().is_some()
         && std::env::var_os("LOCALAPPDATA").is_some_and(|d| std::path::Path::new(&d).join(r"rustyfiles\current\rustyfiles.exe").is_file());
-    let registers = pick.is_none() && !dock && !switcher_preview && std::env::var_os("RUSTYFILES_CONFIG_DIR").is_none() && !portable_beside_installed;
+    let registers = rf_win::enterprise_policy::active().self_registration_enabled()
+        && pick.is_none()
+        && !dock
+        && !switcher_preview
+        && std::env::var_os("RUSTYFILES_CONFIG_DIR").is_none()
+        && !portable_beside_installed;
     std::thread::spawn(move || {
         // copies opened/copied out of archives days ago, and drops from archivers a transfer never finished with
         if !dock {
@@ -1265,7 +1286,7 @@ pub fn main() {
             settings_view::open_place(settings_nav::place_from_arg(page), cx);
         }
         // copies and moves keep a crash-safe journal there (see rf_win::fastcopy)
-        if let Some(d) = settings::app_dir() {
+        if let Some(d) = settings::state_data_dir() {
             rf_win::fastcopy::set_journal_dir(d.join("jobs"));
         }
         // folder sizes survive a restart (shown at once, measured again when asked for)

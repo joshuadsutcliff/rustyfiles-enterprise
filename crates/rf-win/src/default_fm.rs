@@ -24,6 +24,9 @@ fn set_command(base: &Key, sub: &str, command: &str) -> anyhow::Result<()> {
 
 /// Registers `exe` under `classes_root` (normally `CLASSES`; tests pass a scratch key).
 pub fn enable(exe: &str, classes_root: &str) -> anyhow::Result<()> {
+    if !crate::enterprise_policy::active().self_registration_enabled() {
+        return Ok(());
+    }
     let base = CURRENT_USER.create(classes_root)?;
     let cmd = format!("\"{exe}\" \"%1\"");
     set_command(&base, r"Folder\shell\open\command", &cmd)?;
@@ -48,6 +51,9 @@ fn software_root(classes_root: &str) -> &str {
 /// Registers rustyfiles as an app that opens archives (Default Programs capabilities): it
 /// can then be picked in Settings → Default apps or "Open with → Always". Changes no default.
 pub fn register_app(exe: &str, classes_root: &str) -> anyhow::Result<()> {
+    if !crate::enterprise_policy::active().self_registration_enabled() {
+        return Ok(());
+    }
     let base = CURRENT_USER.create(classes_root)?;
     let p = base.create(PROGID)?;
     // (Windows shows this as the archives' type, in Explorer's Type column: in the interface's language, issue 1450's search)
@@ -133,6 +139,9 @@ fn remove_archive_verbs(classes_root: &str) -> bool {
 /// Brings an older registration up to date: the archive app registration added, the old archive
 /// verb overrides removed. True when it changed something.
 pub fn add_archives(exe: &str, classes_root: &str) -> bool {
+    if !crate::enterprise_policy::active().self_registration_enabled() {
+        return false;
+    }
     if !is_enabled(classes_root) {
         return false;
     }
@@ -190,6 +199,9 @@ fn backup_key(classes_root: &str) -> String {
 /// Puts our command in the place of another program's folder handler (`Directory\shell`), keeping its values to be put back by
 /// [`disable`]. This is what the "use rustyfiles anyway" choice does.
 pub fn take_over_folders(exe: &str, classes_root: &str) -> anyhow::Result<()> {
+    if !crate::enterprise_policy::active().self_registration_enabled() {
+        return Ok(());
+    }
     let base = CURRENT_USER.create(classes_root)?;
     let shell = base.create(r"Directory\shell")?;
     let backup = CURRENT_USER.create(backup_key(classes_root))?;
@@ -266,6 +278,9 @@ pub fn registered_exe(classes_root: &str) -> Option<std::path::PathBuf> {
 /// was an empty key, so "Show in folder" from a browser went to Explorer, or to nothing, while every other folder opened here): it is
 /// written again whole.
 pub fn heal(current: &str, classes_root: &str) -> bool {
+    if !crate::enterprise_policy::active().self_registration_enabled() {
+        return false;
+    }
     if !std::path::Path::new(current).exists() {
         return false;
     }

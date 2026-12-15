@@ -13,21 +13,50 @@ path = "src/main.rs"
 name = "directlook"
 path = "src/bin/directlook.rs"
 
+[features]
+default = [
+    "nearby",
+    "updater",
+    "http",
+    "player",
+    "dialog",
+    "shellguard",
+    "elevate",
+    "rustdecoder",
+    "email",
+    "convert",
+    "archive",
+    "rf-win/default",
+]
+enterprise = ["policy", "rf-win/enterprise"]
+policy = ["rf-win/policy"]
+nearby = ["dep:rf-nearby"]
+updater = ["dep:velopack", "http"]
+http = ["dep:ureq"]
+player = ["dep:rf-player", "http"]
+dialog = ["dep:rf-dialog"]
+shellguard = ["rf-win/shellguard"]
+elevate = ["dep:rf-elevate"]
+rustdecoder = ["dep:rustdecoder"]
+email = ["dep:mail-parser"]
+convert = ["dep:rf-convert", "rf-win/convert"]
+archive = ["dep:rf-archive"]
+
 [dependencies]
 # the speed test asks rustyfiles.com for a short result link (already in the tree through velopack)
 # socks-proxy: a SOCKS5 proxy in ALL_PROXY is used, not refused (issue 1243: the update check failed with "Connection refused"). The
 # feature has no dependencies of its own, and it reaches Velopack's downloads too (one ureq in the tree).
 # (3.5 only: ureq 3.6 makes rustls use aws-lc-rs, a C library built with cmake, which the ARM64 build cannot assume)
-ureq = { version = "~3.5", features = ["socks-proxy"] }
+ureq = { version = "~3.5", features = ["socks-proxy"], optional = true }
 sha2.workspace = true
 rf-core.workspace = true
 # the Open/Save dialog request types (the DLL itself is a separate build output)
-rf-dialog = { path = "../rf-dialog" }
-rf-archive.workspace = true
-rf-convert.workspace = true
-rf-nearby.workspace = true
-rf-player.workspace = true
-rustdecoder.workspace = true
+rf-dialog = { path = "../rf-dialog", optional = true }
+rf-archive = { workspace = true, optional = true }
+rf-convert = { workspace = true, optional = true }
+rf-nearby = { workspace = true, optional = true }
+rf-player = { workspace = true, optional = true }
+rustdecoder = { workspace = true, optional = true }
 gpui-kit.workspace = true
 anyhow.workspace = true
 log.workspace = true
@@ -40,7 +69,7 @@ serde_json.workspace = true
 ttf-parser = "0.25"
 resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 # DirectLook: e-mail (.eml) previews
-mail-parser = "1.0"
+mail-parser = { version = "1.0", optional = true }
 toml.workspace = true
 dirs.workspace = true
 crossbeam-channel.workspace = true
@@ -52,10 +81,10 @@ unicode-bidi = "0.3"
 unicode-segmentation = "1"
 
 [target.'cfg(windows)'.dependencies]
-rf-win.workspace = true
-rf-elevate = { path = "../rf-elevate" }
+rf-win = { workspace = true, default-features = false }
+rf-elevate = { path = "../rf-elevate", optional = true }
 # installer and auto-update (GitHub Releases)
-velopack = "=1.2.161"
+velopack = { version = "=1.2.161", optional = true }
 # Our fork (github.com/gelenmedya/gpui-pre-windows, hybrid GPU/CPU renderer); `gpui_windows::hybrid` is the public API.
 gpui-pre-windows = "0.3.11"
 windows-registry = "0.6"

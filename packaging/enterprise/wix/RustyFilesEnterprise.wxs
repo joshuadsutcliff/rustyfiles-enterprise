@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <?ifndef ProductVersion?>
+    <?define ProductVersion = "1.2.2.0"?>
+  <?endif?>
+  <?ifndef BinDir?>
+    <?define BinDir = "..\..\..\target\release"?>
+  <?endif?>
+  <?ifndef AssetsDir?>
+    <?define AssetsDir = "..\..\..\crates\rf-app\assets"?>
+  <?endif?>
+
+  <Package
+    Name="RustyFiles Enterprise"
+    Manufacturer="RustyFiles Enterprise Contributors"
+    Version="$(var.ProductVersion)"
+    UpgradeCode="B7E4F3D2-8A19-4C6E-9B2D-3F1E5A7C9D01"
+    Scope="perMachine"
+    InstallerVersion="500"
+    Compressed="yes">
+
+    <SummaryInformation
+      Description="Zero-Telemetry, GPO-Managed Enterprise File Manager for Windows"
+      Manufacturer="RustyFiles Enterprise Contributors"
+      Keywords="Installer,Enterprise,FileManager" />
+
+    <MajorUpgrade
+      DowngradeErrorMessage="A newer version of [ProductName] is already installed."
+      AllowSameVersionUpgrades="yes" />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Pull in CloseApplication rules from CloseApps.wxs -->
+    <PropertyRef Id="RF_CLOSEAPPS_INCLUDED" />
+
+    <!-- Add/Remove Programs metadata -->
+    <Icon Id="RustyFilesAppIcon.ico" SourceFile="$(var.AssetsDir)\rustyfiles.ico" />
+    <Property Id="ARPPRODUCTICON" Value="RustyFilesAppIcon.ico" />
+    <Property Id="ARPCOMMENTS" Value="Zero-telemetry, GPO-managed enterprise file manager for Windows" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/gelenmedya/rustyfiles" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/gelenmedya/rustyfiles" />
+
+    <!-- Target directories -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="RustyFiles Enterprise" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="RustyFiles Enterprise" />
+    </StandardDirectory>
+
+    <Feature Id="ProductFeature" Title="RustyFiles Enterprise" Level="1" ConfigurableDirectory="INSTALLFOLDER">
+      <ComponentGroupRef Id="ProductComponents" />
+      <ComponentGroupRef Id="ShortcutComponents" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
+      <Component Id="RustyFilesExecutable" Guid="A1C9E2B4-6D31-4F8A-9C0E-1B2D3E4F5A61">
+        <File Id="RustyFilesExe" Source="$(var.BinDir)\rustyfiles.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="DirectLookExecutable" Guid="A1C9E2B4-6D31-4F8A-9C0E-1B2D3E4F5A62">
+        <File Id="DirectLookExe" Source="$(var.BinDir)\directlook.exe" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="ShortcutComponents" Directory="ApplicationProgramsFolder">
+      <Component Id="StartMenuShortcuts" Guid="C4D8A1F0-5E32-4B9A-8D11-2E6F7A8B9C02">
+        <Shortcut
+          Id="RustyFilesStartMenuShortcut"
+          Name="RustyFiles Enterprise"
+          Description="Zero-Telemetry Enterprise File Manager"
+          Target="[#RustyFilesExe]"
+          WorkingDirectory="INSTALLFOLDER"
+          Icon="RustyFilesAppIcon.ico" />
+        <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
+        <RegistryValue
+          Root="HKLM"
+          Key="Software\RustyFilesEnterprise\Install"
+          Name="StartMenuShortcut"
+          Type="integer"
+          Value="1"
+          KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

@@ -178,7 +178,17 @@ impl Preview {
                     .text_xs()
                     // (right-to-left lines and Markdown blocks are drawn by `rtl_markdown`: the toolkit lays them out left to right)
                     .when(!md, |d| d.font_family("Cascadia Mono").text_color(p.text_secondary).child(crate::look::viewers::rtl_markdown::plain_text(&text, window, cx)))
-                    .when(md, |d| d.child(gpui_kit::component::text::TextView::markdown("pv-md", text.clone()).markdown_extensions(crate::look::viewers::rtl_markdown::extensions())))
+                    .when(md, |d| {
+                        d.child(
+                            gpui_kit::component::text::TextView::markdown("pv-md", text.clone())
+                                .markdown_extensions(crate::look::viewers::rtl_markdown::extensions())
+                                .on_link_click(|url, ev, window, cx| {
+                                    if crate::look::viewers::rtl_markdown::click_opens(ev) {
+                                        crate::look::viewers::rtl_markdown::open_link(url, window, cx);
+                                    }
+                                }),
+                        )
+                    })
                     .into_any_element(),
             )
         } else {

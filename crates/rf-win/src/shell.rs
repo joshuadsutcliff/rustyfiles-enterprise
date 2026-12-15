@@ -92,6 +92,9 @@ fn run_program_here(program: &Path, args: &str, dir: Option<&Path>) -> anyhow::R
 /// only when that program says so (issue 341). Nothing happens when the user switched the recent items off.
 pub fn note_recent(path: &Path) {
     use windows::Win32::UI::Shell::{SHARD_PATHW, SHAddToRecentDocs};
+    if crate::enterprise_policy::active().disable_history {
+        return;
+    }
     // An address (`ftp://user:password@host/...`) is never written to Windows' recent items: it can carry a password, and Windows
     // keeps the list in plain text (a private security report: a closed FTP tab's folder went there).
     if !records_recent(path) {
@@ -132,6 +135,12 @@ fn is_run_dialog_path(path: &Path) -> bool {
 /// which other programs rewrite: 360 Total Security points it at its own program and renames its `DelegateExecute`, after which the
 /// chooser never appeared from rustyfiles while it still did from Explorer (issue 1147, found by the reporter).
 pub fn open(path: &Path) -> anyhow::Result<()> {
+    if crate::enterprise_policy::active().disable_external_links
+        && crate::enterprise_policy::is_external_url(&path.to_string_lossy())
+    {
+        log::warn!("enterprise policy: blocked external link {}", path.display());
+        anyhow::bail!("External links are disabled by enterprise policy");
+    }
     // Windows Settings is kept suspended until the shell resumes it, which no Explorer does (issue 2279)
     if let Some(family) = path.to_str().and_then(crate::plm::family_of_link) {
         crate::plm::after_launch(family);

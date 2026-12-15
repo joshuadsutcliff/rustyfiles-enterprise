@@ -316,6 +316,7 @@ impl PositionSource for WindowsLocator {
     }
 }
 
+#[cfg(feature = "geolocation")]
 fn ask_windows() -> Fix {
     use windows::Devices::Geolocation::{Geolocator, PositionAccuracy, PositionStatus};
     use windows::Foundation::TimeSpan;
@@ -343,6 +344,11 @@ fn ask_windows() -> Fix {
             }
         }
     }
+}
+
+#[cfg(not(feature = "geolocation"))]
+fn ask_windows() -> Fix {
+    Fix::Denied
 }
 
 #[cfg(test)]

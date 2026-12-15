@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitions
+  xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions"
+  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  revision="1.0"
+  schemaVersion="1.0">
+
+  <policyNamespaces>
+    <target prefix="rfent" namespace="RustyFilesEnterprise.Policies" />
+  </policyNamespaces>
+
+  <resources minRequiredRevision="1.0" />
+
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_Windows10" displayName="$(string.SUPPORTED_Windows10)" />
+    </definitions>
+  </supportedOn>
+
+  <categories>
+    <category name="Cat_RustyFilesEnterprise" displayName="$(string.Cat_RustyFilesEnterprise)" explainText="$(string.Cat_RustyFilesEnterprise_Help)" />
+    <category name="Cat_SystemIntegration" displayName="$(string.Cat_SystemIntegration)" explainText="$(string.Cat_SystemIntegration_Help)">
+      <parentCategory ref="Cat_RustyFilesEnterprise" />
+    </category>
+    <category name="Cat_ContentPreview" displayName="$(string.Cat_ContentPreview)" explainText="$(string.Cat_ContentPreview_Help)">
+      <parentCategory ref="Cat_RustyFilesEnterprise" />
+    </category>
+    <category name="Cat_Logging" displayName="$(string.Cat_Logging)" explainText="$(string.Cat_Logging_Help)">
+      <parentCategory ref="Cat_RustyFilesEnterprise" />
+    </category>
+  </categories>
+
+  <policies>
+    <!-- 1. DisableSelfRegistration (REG_DWORD, enterprise default: 1) -->
+    <policy
+      name="DisableSelfRegistration"
+      class="Both"
+      displayName="$(string.DisableSelfRegistration)"
+      explainText="$(string.DisableSelfRegistration_Help)"
+      key="SOFTWARE\Policies\RustyFilesEnterprise"
+      valueName="DisableSelfRegistration">
+      <parentCategory ref="Cat_SystemIntegration" />
+      <supportedOn ref="SUPPORTED_Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+
+    <!-- 2. DisableExternalLinks (REG_DWORD, enterprise default: 1) -->
+    <policy
+      name="DisableExternalLinks"
+      class="Both"
+      displayName="$(string.DisableExternalLinks)"
+      explainText="$(string.DisableExternalLinks_Help)"
+      key="SOFTWARE\Policies\RustyFilesEnterprise"
+      valueName="DisableExternalLinks">
+      <parentCategory ref="Cat_SystemIntegration" />
+      <supportedOn ref="SUPPORTED_Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+
+    <!-- 3. DisableSystemWideQuickLook (REG_DWORD, enterprise default: 1) -->
+    <policy
+      name="DisableSystemWideQuickLook"
+      class="Both"
+      displayName="$(string.DisableSystemWideQuickLook)"
+      explainText="$(string.DisableSystemWideQuickLook_Help)"
+      key="SOFTWARE\Policies\RustyFilesEnterprise"
+      valueName="DisableSystemWideQuickLook">
+      <parentCategory ref="Cat_SystemIntegration" />
+      <supportedOn ref="SUPPORTED_Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+
+    <!-- 4. DisableAdminHelper (REG_DWORD, enterprise default: 1) -->
+    <policy
+      name="DisableAdminHelper"
+      class="Both"
+      displayName="$(string.DisableAdminHelper)"
+      explainText="$(string.DisableAdminHelper_Help)"
+      key="SOFTWARE\Policies\RustyFilesEnterprise"
+      valueName="DisableAdminHelper">
+      <parentCategory ref="Cat_SystemIntegration" />
+      <supportedOn ref="SUPPORTED_Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+
+    <!-- 5. DisablePreviewHandlers (REG_DWORD, enterprise default: 0) -->
+    <policy
+      name="DisablePreviewHandlers"
+      class="Both"
+      displayName="$(string.DisablePreviewHandlers)"
+      explainText="$(string.DisablePreviewHandlers_Help)"
+      key="SOFTWARE\Policies\RustyFilesEnterprise"
+      valueName="DisablePreviewHandlers">
+      <parentCategory ref="Cat_ContentPreview" />
+      <supportedOn ref="SUPPORTED_Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+
+    <!-- 6. DisableThumbCache (REG_DWORD, enterprise default: 0) -->
+    <policy
+      name="DisableThumbCache"
+      class="Both"
+      displayName="$(string.DisableThumbCache)"
+      explainText="$(string.DisableThumbCache_Help)"
+      key="SOFTWARE\Policies\RustyFilesEnterprise"
+      valueName="DisableThumbCache">
+      <parentCategory ref="Cat_ContentPreview" />
+      <supportedOn ref="SUPPORTED_Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+
+    <!-- 7. DisableRemovableMediaPreview (REG_DWORD, enterprise default: 0) -->
+    <policy
+      name="DisableRemovableMediaPreview"
+      class="Both"
+      displayName="$(string.DisableRemovableMediaPreview)"
+      explainText="$(string.DisableRemovableMediaPreview_Help)"
+      key="SOFTWARE\Policies\RustyFilesEnterprise"
+      valueName="DisableRemovableMediaPreview">
+      <parentCategory ref="Cat_ContentPreview" />
+      <supportedOn ref="SUPPORTED_Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+
+    <!-- 8. DisableHistory (REG_DWORD, enterprise default: 0) -->
+    <policy
+      name="DisableHistory"
+      class="Both"
+      displayName="$(string.DisableHistory)"
+      explainText="$(string.DisableHistory_Help)"
+      key="SOFTWARE\Policies\RustyFilesEnterprise"
+      valueName="DisableHistory">
+      <parentCategory ref="Cat_Logging" />
+      <supportedOn ref="SUPPORTED_Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+
+    <!-- 9. DisableLocalLogging (REG_DWORD, enterprise default: 0) -->
+    <policy
+      name="DisableLocalLogging"
+      class="Both"
+      displayName="$(string.DisableLocalLogging)"
+      explainText="$(string.DisableLocalLogging_Help)"
+      key="SOFTWARE\Policies\RustyFilesEnterprise"
+      valueName="DisableLocalLogging">
+      <parentCategory ref="Cat_Logging" />
+      <supportedOn ref="SUPPORTED_Windows10" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+
+    <!-- 10. AuditLogLevel (REG_SZ enum dropdown, enterprise default: warn) -->
+    <policy
+      name="AuditLogLevel"
+      class="Both"
+      displayName="$(string.AuditLogLevel)"
+      explainText="$(string.AuditLogLevel_Help)"
+      presentation="$(presentation.AuditLogLevel)"
+      key="SOFTWARE\Policies\RustyFilesEnterprise">
+      <parentCategory ref="Cat_Logging" />
+      <supportedOn ref="SUPPORTED_Windows10" />
+      <elements>
+        <enum id="AuditLogLevelEnum" valueName="AuditLogLevel" required="true">
+          <item displayName="$(string.AuditLogLevel_Off)">
+            <value>
+              <string>off</string>
+            </value>
+          </item>
+          <item displayName="$(string.AuditLogLevel_Error)">
+            <value>
+              <string>error</string>
+            </value>
+          </item>
+          <item displayName="$(string.AuditLogLevel_Warn)">
+            <value>
+              <string>warn</string>
+            </value>
+          </item>
+          <item displayName="$(string.AuditLogLevel_Info)">
+            <value>
+              <string>info</string>
+            </value>
+          </item>
+        </enum>
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>

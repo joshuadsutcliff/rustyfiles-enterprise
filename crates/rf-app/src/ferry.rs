@@ -5,6 +5,8 @@
 //! Off until the user turns it on (Settings > Ferry): it listens on a network port, and Windows' firewall may ask about that. It runs
 //! while rustyfiles runs (a window open, or in the notification area).
 
+#[cfg(feature = "nearby")]
+mod imp {
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -1201,3 +1203,44 @@ mod tests {
         assert_eq!(failure_text(Some("something new")), "something new");
     }
 }
+}
+
+#[cfg(feature = "nearby")]
+pub use imp::*;
+
+#[cfg(not(feature = "nearby"))]
+mod stub {
+    use std::path::PathBuf;
+    use gpui_kit::{AnyElement, AnyWindowHandle, App};
+    use crate::fluent_menu::Item;
+    use crate::settings::Settings;
+    use crate::theme::Palette;
+
+    #[derive(Clone, Debug)]
+    pub struct Peer {
+        pub name: String,
+    }
+
+    pub struct Ferry;
+
+    pub fn init(_cx: &mut App) {}
+    pub fn apply(_cx: &mut App) {}
+    pub(crate) fn running(_cx: &App) -> bool {
+        false
+    }
+    pub(crate) fn menu_items(_paths: &[PathBuf], _cx: &App) -> Vec<Item> {
+        Vec::new()
+    }
+    pub(crate) fn open_settings(_cx: &mut App) {}
+    pub(crate) fn peers(_cx: &App) -> Vec<Peer> {
+        Vec::new()
+    }
+    pub(crate) fn send(_peer: &Peer, _paths: Vec<PathBuf>, _cx: &mut App) {}
+    pub(crate) fn page(_p: &Palette, _s: &Settings, _cx: &mut App) -> Vec<AnyElement> {
+        Vec::new()
+    }
+    pub(crate) fn page_seen(_window: AnyWindowHandle, _cx: &mut App) {}
+}
+
+#[cfg(not(feature = "nearby"))]
+pub use stub::*;

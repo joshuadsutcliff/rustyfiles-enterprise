@@ -189,6 +189,7 @@ pub fn parse_current(json: &str) -> anyhow::Result<Observation> {
 }
 
 /// The host and the path with its query of an `https://` URL.
+#[cfg(feature = "winhttp")]
 fn split_https(url: &str) -> Option<(&str, &str)> {
     let rest = url.strip_prefix("https://")?;
     let slash = rest.find('/')?;
@@ -196,8 +197,10 @@ fn split_https(url: &str) -> Option<(&str, &str)> {
 }
 
 /// A closed-on-drop WinHTTP handle.
+#[cfg(feature = "winhttp")]
 struct Handle(*mut std::ffi::c_void);
 
+#[cfg(feature = "winhttp")]
 impl Drop for Handle {
     fn drop(&mut self) {
         if !self.0.is_null() {
@@ -208,6 +211,7 @@ impl Drop for Handle {
     }
 }
 
+#[cfg(feature = "winhttp")]
 fn nonnull(h: *mut std::ffi::c_void, what: &str) -> anyhow::Result<Handle> {
     if h.is_null() {
         anyhow::bail!("{what}: {}", windows::core::Error::from_thread());
@@ -221,6 +225,7 @@ pub fn http_get(url: &str, timeout_ms: u32) -> anyhow::Result<String> {
 }
 
 /// [`http_get`] with a body of at most `max_body` bytes (a published calendar of several years is bigger than a forecast).
+#[cfg(feature = "winhttp")]
 pub fn http_get_limited(url: &str, timeout_ms: u32, max_body: usize) -> anyhow::Result<String> {
     use windows::Win32::Networking::WinHttp::{
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpConnect,
@@ -279,6 +284,11 @@ pub fn http_get_limited(url: &str, timeout_ms: u32, max_body: usize) -> anyhow::
         }
         Ok(String::from_utf8(body)?)
     }
+}
+
+#[cfg(not(feature = "winhttp"))]
+pub fn http_get_limited(_url: &str, _timeout_ms: u32, _max_body: usize) -> anyhow::Result<String> {
+    anyhow::bail!("WinHTTP is disabled in this build")
 }
 
 /// What the dock holds for the weather: the city the user typed and the place it was found at (asked once per city, not every 30

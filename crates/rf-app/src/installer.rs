@@ -3,6 +3,8 @@
 //! A copy that wasn't installed by Velopack (a dev build, scripts/install.ps1) runs without
 //! updates.
 
+#[cfg(feature = "updater")]
+mod imp {
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -622,6 +624,9 @@ fn takes_over_at_first_start(portable: bool, other_handler: bool) -> bool {
 /// other programs open, which closes the gap the registration leaves. Existing installs keep what they chose; Quick setup on Home
 /// offers it. Both are undone by their switches in Settings and by uninstalling.
 fn first_start_defaults(cx: &mut gpui_kit::App) {
+    if !rf_win::enterprise_policy::active().self_registration_enabled() {
+        return;
+    }
     let portable = rf_win::portable::data_dir().is_some();
     cx.spawn(async move |cx| {
         let taken = cx
@@ -851,3 +856,92 @@ mod waiting_tests {
         assert!(!newer_than_waiting("1.1.5-local.3", "1.1.5-local.4"));
     }
 }
+}
+
+#[cfg(feature = "updater")]
+pub use imp::*;
+
+#[cfg(not(feature = "updater"))]
+mod stub {
+    pub const REPO: &str = "https://github.com/gelenmedya/rustyfiles";
+    pub const APP_ID: &str = "velopack.rustyfiles";
+    pub const IMPORTANT_MARK: &str = "<!-- rustyfiles: important -->";
+    pub const DONATE: &str = "https://www.buymeacoffee.com/ozerguzel";
+
+    pub fn window_app_id() -> &'static str {
+        if cfg!(feature = "enterprise") {
+            "RustyFilesEnterprise"
+        } else {
+            APP_ID
+        }
+    }
+
+    pub fn applies_update_at_start(_first_arg: Option<&str>, _packaged: bool) -> bool {
+        false
+    }
+
+    pub fn startup() {}
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum State {
+        NotInstalled,
+        Store,
+        StoreUpdate,
+        Idle,
+        Checking,
+        UpToDate,
+        Available(String),
+        Downloading(String, u8),
+        Ready(String),
+        Failed(String),
+    }
+
+    pub fn is_important(_version: &str) -> bool {
+        false
+    }
+
+    pub fn state() -> State {
+        State::NotInstalled
+    }
+
+    pub fn ready_since() -> Option<std::time::Instant> {
+        None
+    }
+
+    pub fn busy() -> bool {
+        false
+    }
+
+    pub fn set_beta_updates(_on: bool) {}
+
+    pub fn is_beta(version: &str) -> bool {
+        version.split('+').next().unwrap_or("").contains('-')
+    }
+
+    pub fn version_full() -> String {
+        env!("CARGO_PKG_VERSION").to_string()
+    }
+
+    pub fn version() -> String {
+        env!("CARGO_PKG_VERSION").to_string()
+    }
+
+    pub fn check(_download: bool) {}
+    pub fn check_quietly(_download: bool) {}
+    pub fn download_available() {}
+    pub fn spawn_checks(_cx: &mut gpui_kit::App, _changed: impl Fn(&mut gpui_kit::App) + 'static) {}
+    pub async fn redraw_while_busy(_cx: &mut gpui_kit::AsyncApp) {}
+    pub fn restart_to_update() {}
+
+    pub fn star_due(_s: &crate::settings::Settings) -> bool {
+        false
+    }
+    pub fn donate_due(_s: &crate::settings::Settings) -> bool {
+        false
+    }
+    pub fn donate_answered(_s: &mut crate::settings::Settings, _donated: bool) {}
+    pub fn count_start(_cx: &mut gpui_kit::App) {}
+}
+
+#[cfg(not(feature = "updater"))]
+pub use stub::*;

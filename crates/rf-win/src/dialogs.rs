@@ -90,6 +90,9 @@ pub fn starts_with_windows_as(name: &str) -> bool {
 /// the later start only greets the running app and opens nothing, so the Run value costs one short process and keeps the app
 /// starting if the task cannot be made or is removed.
 pub fn set_start_with_windows(exe: &Path, on: bool) -> windows::core::Result<()> {
+    if !crate::enterprise_policy::active().self_registration_enabled() {
+        return Ok(());
+    }
     set_start_with_windows_as(RUN_VALUE, exe, &["--background"], on)?;
     if let Err(e) = set_sign_in_task(exe, on) {
         log::warn!("start with Windows: the sign-in task could not be {}: {e}", if on { "made" } else { "removed" });
@@ -140,6 +143,9 @@ fn sign_in_task_xml(exe: &Path, user: &str) -> String {
 /// Makes (or replaces) or removes the sign-in task, through `schtasks.exe` (no administrator rights needed for a task of one's
 /// own account). Removing a task that is not there is not an error.
 pub fn set_sign_in_task(exe: &Path, on: bool) -> std::io::Result<()> {
+    if !crate::enterprise_policy::active().self_registration_enabled() {
+        return Ok(());
+    }
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let schtasks = std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join(r"System32\schtasks.exe");
@@ -169,6 +175,9 @@ pub fn set_sign_in_task(exe: &Path, on: bool) -> std::io::Result<()> {
 
 /// Run value `name` → `"exe" args…` (HKCU, no admin rights).
 pub fn set_start_with_windows_as(name: &str, exe: &Path, args: &[&str], on: bool) -> windows::core::Result<()> {
+    if !crate::enterprise_policy::active().self_registration_enabled() {
+        return Ok(());
+    }
     let key = windows_registry::CURRENT_USER.create(RUN_KEY)?;
     if on {
         let mut cmd = format!("\"{}\"", exe.display());

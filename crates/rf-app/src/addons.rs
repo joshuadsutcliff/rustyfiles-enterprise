@@ -12,6 +12,8 @@
 //!
 //! `RUSTYFILES_ADDONS_MANIFEST` names another list (a URL, or a file path) for testing.
 
+#[cfg(all(feature = "http", feature = "archive"))]
+mod imp {
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -700,3 +702,107 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }
+}
+
+#[cfg(all(feature = "http", feature = "archive"))]
+pub use imp::*;
+
+#[cfg(not(all(feature = "http", feature = "archive")))]
+mod stub {
+    use std::path::PathBuf;
+    use serde::{Deserialize, Serialize};
+
+    pub const MANIFEST_URL: &str = "https://raw.githubusercontent.com/gelenmedya/rustyfiles/main/addons.json";
+    pub static CHANGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    #[derive(Clone, Debug, Deserialize)]
+    pub struct Manifest {
+        pub addons: Vec<AddonInfo>,
+    }
+
+    #[derive(Clone, Debug, Deserialize)]
+    pub struct AddonInfo {
+        pub id: String,
+        pub name: String,
+        pub version: String,
+        pub license: String,
+        pub source: String,
+        #[serde(default)]
+        pub files: std::collections::HashMap<String, FileRef>,
+        #[serde(default)]
+        pub extension: Option<FileRef>,
+        #[serde(default)]
+        pub experimental: bool,
+    }
+
+    #[derive(Clone, Debug, Deserialize)]
+    pub struct FileRef {
+        pub url: String,
+        pub sha256: String,
+        #[serde(default)]
+        pub size: u64,
+    }
+
+    #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+    pub struct Installed {
+        pub version: String,
+        pub exe: String,
+    }
+
+    pub fn arch() -> &'static str {
+        if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" }
+    }
+
+    impl AddonInfo {
+        pub fn file(&self) -> Option<&FileRef> {
+            self.files.get(arch())
+        }
+    }
+
+    pub fn root() -> Option<PathBuf> {
+        None
+    }
+
+    pub(crate) fn dir_of(_id: &str) -> Option<PathBuf> {
+        None
+    }
+
+    pub fn installed(_id: &str) -> Option<Installed> {
+        None
+    }
+
+    pub fn extension_dir(_id: &str) -> Option<PathBuf> {
+        None
+    }
+
+    pub fn extension_version(_id: &str) -> Option<String> {
+        None
+    }
+
+    pub fn install_extension(_info: &AddonInfo, _cancelled: &dyn Fn() -> bool) -> Result<PathBuf, String> {
+        Err("Add-ons are disabled in this build".into())
+    }
+
+    pub fn program(_id: &str) -> Option<PathBuf> {
+        None
+    }
+
+    pub fn newer(_a: &str, _b: &str) -> bool {
+        false
+    }
+
+    pub fn fetch_manifest() -> Result<Manifest, String> {
+        Err("Add-ons are disabled in this build".into())
+    }
+
+    pub fn install(_info: &AddonInfo, _progress: &dyn Fn(u64, u64), _cancelled: &dyn Fn() -> bool) -> Result<Installed, String> {
+        Err("Add-ons are disabled in this build".into())
+    }
+
+    pub fn remove(_id: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(not(all(feature = "http", feature = "archive")))]
+pub use stub::*;

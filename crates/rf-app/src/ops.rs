@@ -1251,6 +1251,7 @@ impl FolderView {
             if !self.is_search() && crate::bulk_rename::can_bulk_rename(&items) {
                 v.push(item(MENU_BULK_RENAME, t!("Toplu yeniden adlandır…\tF2")));
             }
+            #[cfg(feature = "archive")]
             if !items.is_empty() && items.iter().all(|p| rf_archive::is_supported(p)) {
                 v.push(item(MENU_EXTRACT_HERE, t!("Buraya çıkar")));
                 v.push(item(MENU_EXTRACT_SMART, t!("Akıllı çıkar")));
@@ -1387,6 +1388,7 @@ impl FolderView {
                         crate::hyperdownload::download_torrent(file.clone(), dir, cx)
                     }
                 }
+                #[cfg(feature = "archive")]
                 MenuOutcome::Custom(id @ (MENU_ZIP | MENU_7Z)) => {
                     let format = if id == MENU_ZIP { rf_archive::Format::Zip } else { rf_archive::Format::SevenZ };
                     if let Some(first) = tag_items.first() {
@@ -1400,6 +1402,8 @@ impl FolderView {
                         crate::status_center::compress(cx, tag_items.clone(), dest, format);
                     }
                 }
+                #[cfg(not(feature = "archive"))]
+                MenuOutcome::Custom(MENU_ZIP | MENU_7Z) => {}
                 MenuOutcome::Custom(MENU_TAGS) => v.tag_menu(tag_items.clone(), cx),
                 MenuOutcome::Custom(MENU_FERRY) => v.ferry_menu(tag_items.clone(), cx),
                 MenuOutcome::Custom(MENU_SHELF) => cx.emit(crate::folder_view::FolderEvent::AddToShelf(tag_items.clone())),

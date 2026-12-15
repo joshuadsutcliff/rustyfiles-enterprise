@@ -1360,6 +1360,7 @@ pub fn resume_job(cx: &mut App, job: rf_win::fastcopy::Interrupted) {
     }, Some(on_done));
 }
 
+#[cfg(feature = "archive")]
 pub fn archive_progress_pub(t: &Tracker) -> impl FnMut(rf_archive::Progress) + '_ {
     archive_progress(t)
 }
@@ -1368,6 +1369,7 @@ pub fn archive_progress_pub(t: &Tracker) -> impl FnMut(rf_archive::Progress) + '
 /// archive engine sees it on its next check. WHY (issue 1951): archive work never read
 /// the paused flag. The card said paused while extraction ran on. Cancel pressed in
 /// that state had no visible effect until the work chose to stop by itself.
+#[cfg(feature = "archive")]
 fn wait_while_paused(paused: &AtomicBool, cancel: &AtomicBool) {
     while paused.load(Ordering::Relaxed) && !cancel.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(50));
@@ -1375,6 +1377,7 @@ fn wait_while_paused(paused: &AtomicBool, cancel: &AtomicBool) {
 }
 
 /// Archive progress (bytes) → tracker units (permille, fits u32).
+#[cfg(feature = "archive")]
 fn archive_progress(t: &Tracker) -> impl FnMut(rf_archive::Progress) + '_ {
     move |p: rf_archive::Progress| {
         wait_while_paused(&t.paused, &t.cancel);
@@ -1404,6 +1407,10 @@ pub enum ExtractTo {
 
 /// Extracts each archive as its own job. Protected ones ask for their password one after the
 /// other (probed off the UI thread); the others start at once.
+#[cfg(feature = "archive")]
+mod archive_jobs {
+    use super::*;
+
 pub fn extract_to(cx: &mut App, archives: Vec<std::path::PathBuf>, to: ExtractTo) {
     let probe = cx.background_spawn({
         let list = archives.clone();
@@ -1590,9 +1597,20 @@ pub fn compress_level(cx: &mut App, sources: Vec<std::path::PathBuf>, dest: std:
         }
     }, Some(Box::new(move |_, cx: &mut App| reread(cx))));
 }
+}
+
+#[cfg(feature = "archive")]
+pub use archive_jobs::*;
+
+#[cfg(not(feature = "archive"))]
+pub fn extract_to(_cx: &mut App, _archives: Vec<std::path::PathBuf>, _to: ExtractTo) {}
+
+#[cfg(not(feature = "archive"))]
+pub fn extract_pick(_cx: &mut App, _archives: Vec<std::path::PathBuf>) {}
 
 /// Pictures written in another format next to their originals (the converter). Nothing is replaced: a name that is taken gets a
 /// number. The files run a few at a time; one that cannot be read is named when the work ends, and the others are still made.
+#[cfg(feature = "convert")]
 pub fn convert_pictures(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::PictureFormat, options: rf_convert::PictureOptions) {
     let title = format!("{} {} → {}", t!("Dönüştürülüyor:"), named(&sources), format.label());
     let (reread, noted) = reread_after();
@@ -1620,6 +1638,7 @@ pub fn convert_pictures(cx: &mut App, sources: Vec<std::path::PathBuf>, format: 
 
 /// Archives into another archive format, each beside itself (`rf_archive::convert`; the converter's step 1e). One after another in one
 /// Status Center entry; the files that could not be converted are said at the end, as for pictures.
+#[cfg(feature = "archive")]
 pub fn convert_archives(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_archive::Format) {
     let title = format!("{} {} → {}", t!("Dönüştürülüyor:"), named(&sources), format.extension());
     start(cx, title, move |t| {
@@ -1655,6 +1674,10 @@ pub fn convert_archives(cx: &mut App, sources: Vec<std::path::PathBuf>, format: 
         }
     });
 }
+
+#[cfg(feature = "convert")]
+mod convert_jobs {
+    use super::*;
 
 /// Text files (plain text, Markdown, HTML) into another of those formats, each beside itself (`rf_convert::convert_text_file`). One
 /// after another in one Status Center entry; the files that could not be converted are said at the end, as for pictures.
@@ -1772,6 +1795,10 @@ pub fn convert_tables(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf
         }
     }, Some(Box::new(move |_, cx: &mut App| reread(cx))));
 }
+}
+
+#[cfg(feature = "convert")]
+pub use convert_jobs::*;
 
 /// A place only Windows' own engine reaches: an item of a shell folder (a phone's, `::{...}`) or of an FTP server.
 fn is_shell_name(p: &std::path::Path) -> bool {
@@ -2880,7 +2907,9 @@ fn update_row(p: &Palette) -> Option<AnyElement> {
                                 .child(if store { t!("Microsoft Store'da aç") } else { t!("Yeniden başlat") })
                                 .on_click(move |_, _, cx| {
                                     if store {
-                                        cx.open_url(crate::settings_view::STORE_PAGE);
+                                        if rf_win::enterprise_policy::active().external_links_enabled() {
+                                            cx.open_url(crate::settings_view::STORE_PAGE);
+                                        }
                                     } else {
                                         std::thread::spawn(crate::installer::restart_to_update);
                                     }

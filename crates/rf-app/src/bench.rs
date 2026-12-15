@@ -139,7 +139,12 @@ pub enum Progress {
 /// `%LOCALAPPDATA%/rustyfiles/bench`: local, never the roaming settings folder (a roaming
 /// profile would carry 100 000 test files around).
 pub fn bench_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("rustyfiles").join("bench")
+    crate::settings::local_data_dir()
+        .unwrap_or_else(|| {
+            let dir_name = if cfg!(feature = "enterprise") { "RustyFilesEnterprise" } else { "rustyfiles" };
+            std::env::temp_dir().join(dir_name)
+        })
+        .join("bench")
 }
 
 /// rustyfiles kept running in the background between its runs, as it is for everyone who has that setting on (the default of a new
@@ -574,24 +579,27 @@ pub fn run(plan: &Plan, progress: &dyn Fn(Progress), cancel: &AtomicBool) -> any
         engines.copy_big = Some(v);
     }
     if plan.engines && !cancel.load(Ordering::Relaxed) {
-        step("ZIP".into());
-        let src = root.join(OpenTest::Files10k.folder());
-        let zip = root.join("rf-bench 10000.zip");
-        if !zip.exists() && src.exists() {
-            let _ = rf_archive::compress(&[src.clone()], &zip, rf_archive::Format::Zip, 5, &mut |_| {}, &|| false);
-        }
-        if zip.exists() {
-            // Windows: copying out of the compressed folder (what Explorer's Extract does)
-            let inner = zip.join(OpenTest::Files10k.folder());
-            let mut v = versus(
-                2,
-                &scratch,
-                &|d| rf_archive::extract(&zip, d, &mut |_| {}, &|| false).map(|_| ()).map_err(|e| anyhow::anyhow!("{e}")),
-                &|d| rf_win::bench::shell_copy_quiet(std::slice::from_ref(&inner), d),
-                cancel,
-            );
-            v.files = 10_000;
-            engines.unzip = Some(v);
+        #[cfg(feature = "archive")]
+        {
+            step("ZIP".into());
+            let src = root.join(OpenTest::Files10k.folder());
+            let zip = root.join("rf-bench 10000.zip");
+            if !zip.exists() && src.exists() {
+                let _ = rf_archive::compress(&[src.clone()], &zip, rf_archive::Format::Zip, 5, &mut |_| {}, &|| false);
+            }
+            if zip.exists() {
+                // Windows: copying out of the compressed folder (what Explorer's Extract does)
+                let inner = zip.join(OpenTest::Files10k.folder());
+                let mut v = versus(
+                    2,
+                    &scratch,
+                    &|d| rf_archive::extract(&zip, d, &mut |_| {}, &|| false).map(|_| ()).map_err(|e| anyhow::anyhow!("{e}")),
+                    &|d| rf_win::bench::shell_copy_quiet(std::slice::from_ref(&inner), d),
+                    cancel,
+                );
+                v.files = 10_000;
+                engines.unzip = Some(v);
+            }
         }
         step("search".into());
         let q = rf_win::search::SearchQuery { root: root.clone(), pattern: "file 0999".into(), include_hidden: false, max_results: 50_000 };

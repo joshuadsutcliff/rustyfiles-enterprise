@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <!--
+    Close running rustyfiles.exe and directlook.exe instances before install,
+    upgrade, or uninstall so Windows Installer does not trigger FilesInUse
+    reboot prompts during Active Directory or SCCM/Intune deployments.
+  -->
+  <Fragment>
+    <Property Id="RF_CLOSEAPPS_INCLUDED" Value="1" />
+
+    <util:CloseApplication
+      Id="CloseRustyFiles"
+      Target="rustyfiles.exe"
+      Description="Closing RustyFiles Enterprise before continuing installation."
+      CloseMessage="yes"
+      RebootPrompt="no"
+      TerminateProcess="1"
+      Timeout="5" />
+
+    <util:CloseApplication
+      Id="CloseDirectLook"
+      Target="directlook.exe"
+      Description="Closing DirectLook before continuing installation."
+      CloseMessage="yes"
+      RebootPrompt="no"
+      TerminateProcess="1"
+      Timeout="5" />
+  </Fragment>
+</Wix>

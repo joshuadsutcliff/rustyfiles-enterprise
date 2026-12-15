@@ -5,6 +5,28 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = [
+    "convert",
+    "shellguard",
+    "sftp",
+    "winhttp",
+    "wininet",
+    "geolocation",
+    "store-updates",
+    "dialog-reg",
+]
+enterprise = ["policy"]
+policy = []
+convert = ["dep:rf-convert"]
+shellguard = ["dep:rf-shellguard"]
+sftp = ["dep:russh", "dep:russh-sftp", "dep:tokio"]
+winhttp = []
+wininet = []
+geolocation = []
+store-updates = []
+dialog-reg = []
+
 [dependencies]
 # (the portable copy takes the installed copy's settings without its tabs: portable.rs)
 toml.workspace = true
@@ -18,11 +40,11 @@ zip.workspace = true
 roxmltree = "0.20"
 encoding_rs = "0.8"
 rf-core.workspace = true
-rf-convert.workspace = true
+rf-convert = { workspace = true, optional = true }
 # the glass backdrop (rf_win::glass is a re-export of it)
 rf-glass.workspace = true
 # the pure rules and the real taskbar-window code of hiding Explorer's taskbar (taskbar_hide.rs); the watchdog crate is tiny (std + windows)
-rf-shellguard = { path = "../rf-shellguard" }
+rf-shellguard = { path = "../rf-shellguard", optional = true }
 anyhow.workspace = true
 thiserror.workspace = true
 log.workspace = true
@@ -46,9 +68,9 @@ crc32fast.workspace = true
 # the compound files of the jump lists (jumplists/), read from bytes held in memory; the crate's writer is used by tests only
 cfb = "0.14"
 # SFTP (sftp.rs, issue 1379): pure Rust SSH on ring, which is already here through rustls; aws-lc-rs, the default, wants CMake and NASM
-russh = { version = "0.66", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
-russh-sftp = "4"
-tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync"] }
+russh = { version = "0.66", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"], optional = true }
+russh-sftp = { version = "4", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync"], optional = true }
 
 [dev-dependencies]
 # the glass_shot example reads and writes pictures

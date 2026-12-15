@@ -4,6 +4,12 @@
 //!
 //! The switch shows what is true (the helper's task is there), not a setting: a task removed from outside reads as off.
 
+pub fn is_offered() -> bool {
+    OFFERED && rf_win::enterprise_policy::active().admin_helper_enabled()
+}
+
+#[cfg(feature = "elevate")]
+mod imp {
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::{App, AppContext, SharedString};
@@ -39,6 +45,11 @@ pub static OUTDATED: AtomicBool = AtomicBool::new(false);
 
 /// Asks the helper its version when the switch is on (blocking: it starts the helper's task; not on the interface's thread).
 pub fn check_version() {
+    if !rf_win::enterprise_policy::active().admin_helper_enabled() {
+        ON.store(false, Ordering::Relaxed);
+        OUTDATED.store(false, Ordering::Relaxed);
+        return;
+    }
     refresh_state();
     if !ON.load(Ordering::Relaxed) {
         OUTDATED.store(false, Ordering::Relaxed);
@@ -58,6 +69,10 @@ pub fn check_version() {
 
 /// Reads whether the switch is on (off the interface's thread: it asks the task service).
 pub fn refresh_state() {
+    if !rf_win::enterprise_policy::active().admin_helper_enabled() {
+        ON.store(false, Ordering::Relaxed);
+        return;
+    }
     let on = rf_elevate::win::user_sid().is_some_and(|sid| rf_elevate::win::task_exists(&sid));
     ON.store(on, Ordering::Relaxed);
 }
@@ -97,6 +112,9 @@ fn words(o: Outcome) -> SharedString {
 
 /// The blocking part of a turn: Windows' prompt, the helper's set-up or removal, then a question to the helper.
 fn turn(on: bool) -> Outcome {
+    if !rf_win::enterprise_policy::active().admin_helper_enabled() {
+        return Outcome::Declined;
+    }
     let Some(sid) = rf_elevate::win::user_sid() else { return Outcome::Failed };
     let Some(helper) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(rf_elevate::EXE_NAME))).filter(|p| p.is_file())
     else {
@@ -278,3 +296,64 @@ pub fn toggle(on: bool, cx: &mut App) {
     })
     .detach();
 }
+}
+
+#[cfg(feature = "elevate")]
+pub use imp::*;
+
+#[cfg(not(feature = "elevate"))]
+mod stub {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use gpui_kit::{App, SharedString};
+
+    pub const OFFERED: bool = false;
+    pub static ON: AtomicBool = AtomicBool::new(false);
+    pub static WOULD_HELP: AtomicBool = AtomicBool::new(false);
+    pub static OUTDATED: AtomicBool = AtomicBool::new(false);
+
+    pub fn check_version() {
+        ON.store(false, Ordering::Relaxed);
+        OUTDATED.store(false, Ordering::Relaxed);
+    }
+
+    pub fn refresh_state() {
+        ON.store(false, Ordering::Relaxed);
+    }
+
+    pub fn note() -> Option<SharedString> {
+        None
+    }
+
+    pub fn busy() -> bool {
+        false
+    }
+
+    pub fn fast_tree(
+        _root: &std::path::Path,
+        _cancel: &AtomicBool,
+        _progress: &rf_win::diskusage::Progress,
+    ) -> Option<rf_win::diskusage::DiskTree> {
+        None
+    }
+
+    pub fn save_shortcut(_path: &std::path::Path, _d: &rf_win::shortcut::Details) -> Result<(), String> {
+        Err("Administrator helper is disabled in this build".into())
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SharedDelete {
+        Done,
+        Declined,
+        Failed,
+        Unavailable,
+    }
+
+    pub fn delete_shared(_paths: &[std::path::PathBuf]) -> SharedDelete {
+        SharedDelete::Unavailable
+    }
+
+    pub fn toggle(_on: bool, _cx: &mut App) {}
+}
+
+#[cfg(not(feature = "elevate"))]
+pub use stub::*;

@@ -174,6 +174,7 @@ impl MediaSource for Counting {
 
 enum Engine {
     Symphonia { decoder: Box<dyn Decoder>, buf: Option<SampleBuffer<f32>> },
+    #[cfg(feature = "opus")]
     Opus { decoder: filmcraft_opus::Decoder },
 }
 
@@ -213,12 +214,21 @@ impl AudioReader {
         let track_id = track.id;
         let params = track.codec_params.clone();
         let bits_per_sample = params.bits_per_sample.or(params.bits_per_coded_sample);
+        #[cfg(feature = "opus")]
         let engine = if params.codec == CODEC_TYPE_OPUS {
             let head = params.extra_data.as_deref().context("the Opus file has no header")?;
             let mut decoder = filmcraft_opus::Decoder::new(head).map_err(|e| anyhow::anyhow!("Opus: {e}"))?;
             decoder.set_trim_pre_skip(true);
             Engine::Opus { decoder }
         } else {
+            let decoder = symphonia::default::get_codecs().make(&params, &DecoderOptions::default()).map_err(|_| anyhow::anyhow!("the sound's coding is not one the converter reads"))?;
+            Engine::Symphonia { decoder, buf: None }
+        };
+        #[cfg(not(feature = "opus"))]
+        let engine = {
+            if params.codec == CODEC_TYPE_OPUS {
+                anyhow::bail!("Opus decoding is disabled in this build");
+            }
             let decoder = symphonia::default::get_codecs().make(&params, &DecoderOptions::default()).map_err(|_| anyhow::anyhow!("the sound's coding is not one the converter reads"))?;
             Engine::Symphonia { decoder, buf: None }
         };
@@ -290,6 +300,7 @@ impl AudioReader {
                     Err(SymError::IoError(_)) | Err(SymError::ResetRequired) => return Ok(None),
                     Err(e) => bail!("the sound could not be decoded: {e}"),
                 },
+                #[cfg(feature = "opus")]
                 Engine::Opus { decoder } => match decoder.decode(Some(packet.buf())) {
                     Ok(planar) => {
                         let frames = planar.first().map_or(0, Vec::len);

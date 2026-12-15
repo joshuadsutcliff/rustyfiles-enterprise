@@ -912,6 +912,7 @@ mod tests {
         assert!(!m.inputs.near);
     }
 
+    #[cfg(feature = "shellguard")]
     #[test]
     fn the_work_area_follows_the_band_in_both_directions_at_every_size_and_scale_the_thin_band_included() {
         // The host-owned work area (taskbar hidden by us) judges what is there by the taskbar's strip: a band thinner than the strip
