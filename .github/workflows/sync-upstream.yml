@@ -93,7 +93,7 @@ jobs:
             TARGET_LABEL="main-${TARGET_SHA:0:8}"
             TARGET_SLUG="main"
           else
-            LATEST_TAG="$(git tag -l 'v*' --sort=-v:refname | grep -Ev '-(alpha|beta|rc)' | head -n 1 || true)"
+            LATEST_TAG="$(git tag -l 'v*' --sort=-v:refname | grep -Ev -- '-(alpha|beta|rc)' | head -n 1 || true)"
             if [ -z "$LATEST_TAG" ]; then
               echo "::error::No stable upstream release tags found."
               exit 1
