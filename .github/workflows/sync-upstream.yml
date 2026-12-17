@@ -1,0 +1,399 @@
+name: Sync Upstream RustyFiles
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      target_mode:
+        description: "Upstream target to merge into enterprise"
+        required: false
+        default: "latest_release"
+        type: choice
+        options:
+          - latest_release
+          - upstream_main
+      auto_merge:
+        description: "Automatically merge the sync PR when all enterprise verification checks pass"
+        required: false
+        default: true
+        type: boolean
+      dry_run:
+        description: "Test merge and report status without pushing branches, opening PRs, or filing issues"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  prepare-sync:
+    name: Prepare Upstream Sync
+    runs-on: ubuntu-latest
+    outputs:
+      sync_status: ${{ steps.sync.outputs.sync_status }}
+      sync_branch: ${{ steps.sync.outputs.sync_branch }}
+      pr_number: ${{ steps.sync.outputs.pr_number }}
+      target_label: ${{ steps.sync.outputs.target_label }}
+      target_sha: ${{ steps.sync.outputs.target_sha }}
+    steps:
+      - name: Checkout enterprise branch
+        uses: actions/checkout@v4
+        with:
+          ref: enterprise
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Fetch upstream and prepare sync
+        id: sync
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          TARGET_MODE: ${{ inputs.target_mode || 'latest_release' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          UPSTREAM_URL: https://github.com/gelenmedya/rustyfiles.git
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote remove upstream 2>/dev/null || true
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch upstream main --tags --force
+          git fetch origin main --prune || true
+
+          # 1. Fast-forward origin/main to upstream/main (skip writes in dry_run)
+          MAIN_SYNC_NOTE="skipped (dry_run=true)"
+          if [ "$DRY_RUN" != "true" ]; then
+            UPSTREAM_MAIN_SHA="$(git rev-parse refs/remotes/upstream/main)"
+            ORIGIN_MAIN_SHA="$(git rev-parse refs/remotes/origin/main 2>/dev/null || echo "")"
+            if [ "$UPSTREAM_MAIN_SHA" = "$ORIGIN_MAIN_SHA" ]; then
+              MAIN_SYNC_NOTE="already up to date (${UPSTREAM_MAIN_SHA:0:8})"
+            else
+              if git push origin "refs/remotes/upstream/main:refs/heads/main" 2>main_push.err; then
+                MAIN_SYNC_NOTE="fast-forwarded to ${UPSTREAM_MAIN_SHA:0:8}"
+              else
+                MAIN_SYNC_ERR="$(cat main_push.err)"
+                MAIN_SYNC_NOTE="skipped (push rejected, likely upstream .github/workflows change without UPSTREAM_SYNC_TOKEN)"
+                echo "::warning::Could not fast-forward origin/main: $MAIN_SYNC_ERR"
+              fi
+            fi
+          fi
+
+          # 2. Resolve upstream target ref
+          if [ "$TARGET_MODE" = "upstream_main" ]; then
+            TARGET_SHA="$(git rev-parse refs/remotes/upstream/main)"
+            TARGET_LABEL="main-${TARGET_SHA:0:8}"
+            TARGET_SLUG="main"
+          else
+            LATEST_TAG="$(git tag -l 'v*' --sort=-v:refname | grep -Ev '-(alpha|beta|rc)' | head -n 1 || true)"
+            if [ -z "$LATEST_TAG" ]; then
+              echo "::error::No stable upstream release tags found."
+              exit 1
+            fi
+            TARGET_SHA="$(git rev-parse "refs/tags/${LATEST_TAG}^{commit}")"
+            TARGET_LABEL="$LATEST_TAG"
+            TARGET_SLUG="$LATEST_TAG"
+          fi
+
+          BASE_SHA="$(git rev-parse HEAD)"
+          MERGE_BASE="$(git merge-base HEAD "$TARGET_SHA")"
+          COMMITS_AHEAD="$(git rev-list --count "${BASE_SHA}..${TARGET_SHA}")"
+
+          echo "target_label=$TARGET_LABEL" >> "$GITHUB_OUTPUT"
+          echo "target_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+
+          if git merge-base --is-ancestor "$TARGET_SHA" HEAD; then
+            echo "sync_status=up-to-date" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Upstream Sync Summary"
+              echo "- **Target:** \`$TARGET_LABEL\` (\`${TARGET_SHA:0:8}\`)"
+              echo "- **Status:** \`enterprise\` is already up to date."
+              echo "- **Mirror \`main\`:** $MAIN_SYNC_NOTE"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # 3. Attempt protected merge on a dedicated sync branch
+          SYNC_BRANCH="sync/upstream-${TARGET_SLUG}"
+          echo "sync_branch=$SYNC_BRANCH" >> "$GITHUB_OUTPUT"
+          git checkout -B "$SYNC_BRANCH" "$BASE_SHA"
+
+          set +e
+          git merge --no-commit --no-ff "$TARGET_SHA" > merge.out 2>&1
+          MERGE_RC=$?
+          set -e
+
+          # Unconditionally restore fork-owned files and directories so upstream never overwrites them
+          PROTECTED_FILES=(
+            "README.md"
+            "ENTERPRISE.md"
+          )
+          PROTECTED_DIRS=(
+            "packaging/enterprise"
+            ".github/workflows"
+          )
+
+          for f in "${PROTECTED_FILES[@]}"; do
+            if git cat-file -e "${BASE_SHA}:${f}" 2>/dev/null; then
+              git checkout "$BASE_SHA" -- "$f"
+              git add "$f"
+            fi
+          done
+
+          for d in "${PROTECTED_DIRS[@]}"; do
+            # Remove any files upstream added inside protected directories
+            git diff --name-only --diff-filter=A "$BASE_SHA" -- "$d" | while IFS= read -r added_path; do
+              [ -n "$added_path" ] && git rm -rf --ignore-unmatch "$added_path" >/dev/null 2>&1 || true
+            done
+            git ls-files --others --exclude-standard -- "$d" | while IFS= read -r untracked_path; do
+              [ -n "$untracked_path" ] && rm -rf "$untracked_path"
+            done
+            if git ls-tree -r --name-only "$BASE_SHA" -- "$d" | grep -q .; then
+              git checkout "$BASE_SHA" -- "$d"
+              git add -A "$d"
+            fi
+          done
+
+          CONFLICTS="$(git diff --name-only --diff-filter=U | sort)"
+          WORKFLOW_ANCESTORS="$(git diff --name-only "${MERGE_BASE}..${TARGET_SHA}" -- .github/workflows/ || true)"
+
+          if [ -n "$CONFLICTS" ]; then
+            CONFLICT_COUNT="$(printf '%s\n' "$CONFLICTS" | wc -l | tr -d ' ')"
+            git merge --abort || true
+            echo "sync_status=conflict" >> "$GITHUB_OUTPUT"
+
+            {
+              echo "### Upstream Sync Conflict Report"
+              echo "- **Target:** \`$TARGET_LABEL\` (\`${TARGET_SHA:0:8}\`, $COMMITS_AHEAD commits ahead of \`enterprise\`)"
+              echo "- **Merge base:** \`${MERGE_BASE:0:8}\`"
+              echo "- **Mirror \`main\`:** $MAIN_SYNC_NOTE"
+              echo "- **Dry run:** \`$DRY_RUN\`"
+              echo "- **Conflicting files ($CONFLICT_COUNT):**"
+              printf '%s\n' "$CONFLICTS" | sed 's/^/  - `/' | sed 's/$/`/'
+            } >> "$GITHUB_STEP_SUMMARY"
+
+            if [ "$DRY_RUN" = "true" ]; then
+              exit 0
+            fi
+
+            # Ensure conflict label exists
+            gh label create "upstream-sync-conflict" \
+              --description "Upstream RustyFiles merge requires manual conflict resolution" \
+              --color "D93F0B" 2>/dev/null || true
+
+            ISSUE_TITLE="Upstream sync conflict: ${TARGET_LABEL} into enterprise"
+            ISSUE_BODY="$(cat <<EOF
+          Automated upstream sync detected merge conflicts when merging \`gelenmedya/rustyfiles\` **\`${TARGET_LABEL}\`** (\`${TARGET_SHA}\`) into \`enterprise\`.
+
+          - **Merge base:** \`${MERGE_BASE:0:8}\`
+          - **Upstream commits ahead:** ${COMMITS_AHEAD}
+          - **Mirror \`main\` status:** ${MAIN_SYNC_NOTE}
+          - **Workflow run:** ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+
+          ### Conflicting Files (${CONFLICT_COUNT})
+          $(printf '%s\n' "$CONFLICTS" | sed 's/^/- `/' | sed 's/$/`/')
+
+          ### Local Resolution Steps
+          \`\`\`bash
+          git fetch upstream main --tags
+          git checkout enterprise
+          git pull origin enterprise
+          git checkout -b ${SYNC_BRANCH}
+          git merge --no-commit --no-ff ${TARGET_LABEL}
+          # Preserve enterprise-owned files
+          git checkout enterprise -- README.md ENTERPRISE.md packaging/enterprise .github/workflows
+          # Resolve remaining Rust/Cargo conflicts, update Cargo.lock if needed, then verify:
+          #   cargo tree --no-default-features --features enterprise -p rf-app --target x86_64-pc-windows-msvc
+          #   cargo test --locked -p rf-core enterprise_policy
+          #   cargo build --release --locked --no-default-features --features enterprise -p rf-app
+          git commit -m "chore(sync): merge upstream ${TARGET_LABEL} into enterprise"
+          git push -u origin ${SYNC_BRANCH}
+          \`\`\`
+          EOF
+          )"
+
+            EXISTING_ISSUE="$(gh issue list --state open --label "upstream-sync-conflict" --json number,title --jq '.[0].number // ""')"
+            if [ -n "$EXISTING_ISSUE" ]; then
+              gh issue edit "$EXISTING_ISSUE" --title "$ISSUE_TITLE" --body "$ISSUE_BODY"
+            else
+              gh issue create --title "$ISSUE_TITLE" --label "upstream-sync-conflict" --body "$ISSUE_BODY"
+            fi
+            exit 0
+          fi
+
+          # 4. Clean merge! Commit the protected merge result
+          git commit -m "chore(sync): merge upstream ${TARGET_LABEL} into enterprise"
+
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "sync_status=dry-run-clean" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Upstream Sync Dry Run (Clean Merge)"
+              echo "- **Target:** \`$TARGET_LABEL\` (\`${TARGET_SHA:0:8}\`, $COMMITS_AHEAD commits ahead)"
+              echo "- **Result:** Clean merge with all fork-owned files preserved."
+              echo "- **Mirror \`main\`:** $MAIN_SYNC_NOTE"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if ! git push --force origin "$SYNC_BRANCH" 2>sync_push.err; then
+            PUSH_ERR="$(cat sync_push.err)"
+            echo "sync_status=push-blocked" >> "$GITHUB_OUTPUT"
+            echo "::warning::Could not push sync branch $SYNC_BRANCH: $PUSH_ERR"
+
+            gh label create "upstream-sync-conflict" \
+              --description "Upstream RustyFiles merge requires manual resolution or workflow token" \
+              --color "D93F0B" 2>/dev/null || true
+
+            ISSUE_TITLE="Upstream sync push blocked: ${TARGET_LABEL} (workflow permission required)"
+            ISSUE_BODY="$(cat <<EOF
+          The merge of \`gelenmedya/rustyfiles\` **\`${TARGET_LABEL}\`** (\`${TARGET_SHA}\`) into \`enterprise\` succeeded cleanly with all fork-owned files preserved, but GitHub rejected the push from \`GITHUB_TOKEN\` because incoming upstream commits modified \`.github/workflows/\`.
+
+          To enable automatic pushes, add a fine-grained PAT secret named \`UPSTREAM_SYNC_TOKEN\` with **Contents**, **Pull requests**, **Issues**, and **Workflows** (Read & Write) permissions on this repository, or push the merge locally.
+
+          - **Workflow run:** ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          EOF
+          )"
+            EXISTING_ISSUE="$(gh issue list --state open --label "upstream-sync-conflict" --json number --jq '.[0].number // ""')"
+            if [ -n "$EXISTING_ISSUE" ]; then
+              gh issue edit "$EXISTING_ISSUE" --title "$ISSUE_TITLE" --body "$ISSUE_BODY"
+            else
+              gh issue create --title "$ISSUE_TITLE" --label "upstream-sync-conflict" --body "$ISSUE_BODY"
+            fi
+            exit 0
+          fi
+
+          # 5. Open or update Pull Request into enterprise
+          PR_TITLE="chore(sync): merge upstream ${TARGET_LABEL} into enterprise"
+          PR_BODY="$(cat <<EOF
+          Automated upstream sync from \`gelenmedya/rustyfiles\` **\`${TARGET_LABEL}\`** (\`${TARGET_SHA:0:8}\`, ${COMMITS_AHEAD} commits ahead).
+
+          ### Fork Protection Applied
+          - Preserved \`README.md\`, \`ENTERPRISE.md\`, \`packaging/enterprise/**\`, and \`.github/workflows/**\`.
+          - Mirror \`main\` status: ${MAIN_SYNC_NOTE}.
+
+          ### Verification
+          The \`Verify Enterprise Build & Gates\` job in this workflow validates:
+          1. Zero-network \`cargo tree\` dependency exclusion gate (14 restricted crates).
+          2. \`cargo test --locked -p rf-core enterprise_policy\`.
+          3. \`cargo build --release --locked --no-default-features --features enterprise -p rf-app\`.
+          EOF
+          )"
+
+          EXISTING_PR="$(gh pr list --state open --base enterprise --head "$SYNC_BRANCH" --json number --jq '.[0].number // ""')"
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body "$PR_BODY"
+            PR_NUMBER="$EXISTING_PR"
+          else
+            PR_URL="$(gh pr create --base enterprise --head "$SYNC_BRANCH" --title "$PR_TITLE" --body "$PR_BODY")"
+            PR_NUMBER="$(gh pr view "$PR_URL" --json number --jq '.number')"
+          fi
+
+          # Close any older superseded sync/upstream-* PRs
+          gh pr list --state open --base enterprise --json number,headRefName \
+            --jq ".[] | select((.headRefName | startswith(\"sync/upstream-\")) and .headRefName != \"${SYNC_BRANCH}\") | .number" \
+            | while IFS= read -r old_pr; do
+                [ -n "$old_pr" ] && gh pr close "$old_pr" --comment "Superseded by #${PR_NUMBER} (${TARGET_LABEL})." --delete-branch || true
+              done
+
+          echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "sync_status=pr-ready" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Upstream Sync PR Ready"
+            echo "- **Target:** \`$TARGET_LABEL\` (\`${TARGET_SHA:0:8}\`)"
+            echo "- **Pull Request:** #${PR_NUMBER} (\`$SYNC_BRANCH\` -> \`enterprise\`)"
+            echo "- **Mirror \`main\`:** $MAIN_SYNC_NOTE"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  verify-enterprise:
+    name: Verify Enterprise Build & Gates
+    needs: prepare-sync
+    if: needs.prepare-sync.outputs.sync_status == 'pr-ready'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout sync branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare-sync.outputs.sync_branch }}
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-enterprise-x64
+
+      - name: Dependency exclusion gate (cargo tree)
+        shell: pwsh
+        run: |
+          $forbidden = @(
+            'rf-nearby',
+            'velopack',
+            'ureq',
+            'rf-dialog',
+            'rf-shellguard',
+            'rf-elevate',
+            'rf-player',
+            'rustdecoder',
+            'mail-parser',
+            'rf-jxl',
+            'rf-convert',
+            'rf-archive',
+            'russh',
+            'tokio'
+          )
+          $tree = cargo tree --no-default-features --features enterprise -p rf-app --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) {
+            throw "cargo tree exited with code $LASTEXITCODE"
+          }
+          $hits = @()
+          foreach ($crate in $forbidden) {
+            $pattern = "(?<![\w-])$([regex]::Escape($crate))\s+v"
+            if ($tree | Select-String -Pattern $pattern) {
+              $hits += $crate
+            }
+          }
+          if ($hits.Count -gt 0) {
+            Write-Error "Forbidden crates detected in enterprise build graph: $($hits -join ', ')"
+            exit 1
+          }
+          Write-Host "Dependency gate passed: all $($forbidden.Count) restricted crates are absent."
+
+      - name: Run enterprise policy unit tests
+        run: cargo test --locked -p rf-core enterprise_policy
+
+      - name: Build hardened Enterprise binaries
+        run: cargo build --release --locked --no-default-features --features enterprise -p rf-app
+
+  merge-pr:
+    name: Merge Verified Sync PR
+    needs: [prepare-sync, verify-enterprise]
+    if: >-
+      needs.prepare-sync.outputs.sync_status == 'pr-ready' &&
+      (github.event_name == 'schedule' || inputs.auto_merge == true)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge PR and resolve open sync conflict issues
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ needs.prepare-sync.outputs.pr_number }}
+          TARGET_LABEL: ${{ needs.prepare-sync.outputs.target_label }}
+        run: |
+          set -euo pipefail
+          gh pr merge "$PR_NUMBER" --merge --delete-branch
+          gh issue list --state open --label "upstream-sync-conflict" --json number --jq '.[].number' \
+            | while IFS= read -r issue_num; do
+                [ -n "$issue_num" ] && gh issue close "$issue_num" --comment "Resolved automatically by merged sync PR #${PR_NUMBER} (${TARGET_LABEL})." || true
+              done
