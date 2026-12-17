@@ -55,6 +55,7 @@ jobs:
         id: sync
         env:
           GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TARGET_MODE: ${{ inputs.target_mode || 'latest_release' }}
           DRY_RUN: ${{ inputs.dry_run || false }}
           UPSTREAM_URL: https://github.com/gelenmedya/rustyfiles.git
@@ -388,6 +389,7 @@ jobs:
       - name: Merge PR and resolve open sync conflict issues
         env:
           GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ needs.prepare-sync.outputs.pr_number }}
           TARGET_LABEL: ${{ needs.prepare-sync.outputs.target_label }}
         run: |
