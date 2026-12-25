@@ -1,14 +1,68 @@
-# RustyFiles Enterprise
+<a id="readme-top"></a>
 
-**A zero-telemetry, Group Policy-managed Windows file manager for Active Directory and regulated environments.**
+<div align="center">
+  <h1>RustyFiles Enterprise</h1>
+  <p><strong>A zero-telemetry, Group Policy-managed Windows file manager for Active Directory and regulated networks.</strong></p>
 
-[![Platform: Windows 11 x64](https://img.shields.io/badge/Windows-x64_Enterprise-0078D4?style=flat-square)](ENTERPRISE.md)
-[![Network: Zero-Egress Build](https://img.shields.io/badge/Telemetry-Zero_Egress_(Compile--Time)-107C10?style=flat-square)](packaging/enterprise/docs/THREAT-MODEL.md)
-[![Packaging: WiX v4 MSI + ADMX](https://img.shields.io/badge/Deployment-WiX_v4_MSI_%2B_ADMX-232326?style=flat-square)](packaging/enterprise/docs/GPO-DEPLOYMENT.md)
-[![License: MIT](https://img.shields.io/badge/License-MIT-3d3d44?style=flat-square)](LICENSE)
-[![Upstream: gelenmedya/rustyfiles](https://img.shields.io/badge/Upstream-gelenmedya%2Frustyfiles-ff6a1a?style=flat-square)](https://github.com/gelenmedya/rustyfiles)
+[![Platform][platform-shield]][enterprise-doc]
+[![Network][network-shield]][threat-model-doc]
+[![Packaging][packaging-shield]][gpo-doc]
+[![License][license-shield]][license-url]
 
-RustyFiles Enterprise is a hardened Windows fork of [RustyFiles](https://github.com/gelenmedya/rustyfiles) built for IT administrators, Active Directory teams, and security reviewers. It keeps the native Rust performance of RustyFiles (tabs, dual panes, fast file operations, and non-blocking network share browsing) while removing outbound network stacks, self-updaters, peer-to-peer transfer protocols, and high-risk media/archive parsers at compile time.
+  <p>
+    <a href="#enterprise-deployment"><strong>Deployment</strong></a>
+    &nbsp;&middot;&nbsp;
+    <a href="#active-directory--group-policy-admx--adml"><strong>Group Policy</strong></a>
+    &nbsp;&middot;&nbsp;
+    <a href="packaging/enterprise/docs/THREAT-MODEL.md"><strong>Threat Model</strong></a>
+    &nbsp;&middot;&nbsp;
+    <a href="ENTERPRISE.md"><strong>Enterprise Docs</strong></a>
+    &nbsp;&middot;&nbsp;
+    <a href="https://github.com/joshuadsutcliff/rustyfiles-enterprise/issues/new?template=bug_report.yml"><strong>Report Bug</strong></a>
+  </p>
+</div>
+
+<details>
+  <summary><strong>Table of Contents</strong></summary>
+  <ol>
+    <li><a href="#what-rustyfiles-enterprise-does">What RustyFiles Enterprise Does</a></li>
+    <li><a href="#why-use-rustyfiles-enterprise">Why Use RustyFiles Enterprise</a></li>
+    <li><a href="#what-changes-vs-upstream-rustyfiles">What Changes vs. Upstream RustyFiles</a></li>
+    <li><a href="#compile-time-zero-network-guarantee">Compile-Time Zero-Network Guarantee</a></li>
+    <li><a href="#active-directory--group-policy-admx--adml">Active Directory &amp; Group Policy</a></li>
+    <li><a href="#enterprise-deployment">Enterprise Deployment</a></li>
+    <li><a href="#core-workstation-capabilities">Core Workstation Capabilities</a></li>
+    <li><a href="#building-from-source">Building from Source</a></li>
+    <li><a href="#documentation">Documentation</a></li>
+    <li><a href="#upstream-attribution--sync-policy">Upstream Attribution &amp; Sync Policy</a></li>
+  </ol>
+</details>
+
+---
+
+## What RustyFiles Enterprise Does
+
+- **Delivers fast Windows file management:** Provides tabs, dual panes, multithreaded copies, and instant local search.
+- **Removes outbound networking at compile time:** Strips update checks, cloud catalogs, and peer-to-peer sharing completely.
+- **Manages settings through Group Policy:** Ships Active Directory ADMX templates with computer-over-user enforcement.
+- **Deploys cleanly across fleets:** Packages as a silent per-machine MSI for GPO, Intune, or SCCM.
+- **Isolates local user data:** Keeps history, caches, and logs out of Active Directory roaming profiles.
+
+### Removed at Compile Time
+
+- Outbound HTTP clients and background auto-updaters
+- Peer-to-peer file sharing and SFTP stacks
+- Elevated shell helpers and global hook injectors
+- Built-in media, email, and archive parsers
+
+## Why Use RustyFiles Enterprise
+
+- **Zero network risk by construction:** CI fails if restricted network crates enter the dependency graph.
+- **Built for regulated workplaces:** Supports HIPAA and NIST SP 800-53 workstation controls without runtime switches.
+- **Standard Windows security:** Preserves SMB/UNC shares under Kerberos, NTFS permissions, and standard UAC.
+- **AppLocker and WDAC ready:** Includes internal Windows CA signing scripts for executables and MSIs.
+
+RustyFiles Enterprise is a hardened Windows fork of [RustyFiles](https://github.com/gelenmedya/rustyfiles) built for IT administrators, Active Directory teams, and security reviewers.
 
 > [!NOTE]
 > **Compliance Scope:** RustyFiles Enterprise provides technical controls designed to support regulated environments such as HIPAA and NIST SP 800-53. Deploying a desktop file manager binary alone does not make an organization HIPAA-compliant. Compliance requires full administrative, physical, and technical safeguards managed across the organization. See [Threat Model and Compliance Architecture](packaging/enterprise/docs/THREAT-MODEL.md) for the shared-responsibility matrix.
@@ -24,8 +78,8 @@ RustyFiles Enterprise is a hardened Windows fork of [RustyFiles](https://github.
 | **Outbound Networking** | GitHub update checks, add-on catalog, weather, Ferry P2P, SFTP | Removed at compile time (`ureq`, `velopack`, `rf-nearby`, `russh`, `tokio` excluded) |
 | **Policy Management** | Local user settings only | Active Directory ADMX/ADML (`HKLM` overrides `HKCU`) under `SOFTWARE\Policies\RustyFilesEnterprise` |
 | **Profile & Cache Storage** | `%APPDATA%\rustyfiles` (replicates with Roaming Profiles) | `%LOCALAPPDATA%\RustyFilesEnterprise\` (isolated to local workstation) |
-| **Default File Manager** | App writes per-user HKCU shell keys | `DisableSelfRegistration=1` by default; IT deploys via User GPP |
-| **Elevation & Shell Hooks** | Includes `rf-elevate`, `rf-dialog`, `rf-shellguard` | Excluded at compile time; enforces standard Windows UAC and least privilege |
+| **Default File Manager** | App writes per-user HKCU shell keys | `DisableSelfRegistration=1` by default, IT deploys via User GPP |
+| **Elevation & Shell Hooks** | Includes `rf-elevate`, `rf-dialog`, `rf-shellguard` | Excluded at compile time, enforces standard Windows UAC and least privilege |
 | **Embedded Parsers** | Built-in video/audio, email, format converter, archive engines | High-risk parsers (`rf-player`, `rustdecoder`, `mail-parser`, `rf-jxl`, `rf-convert`, `rf-archive`) excluded |
 | **Code Signing** | Community SignPath releases | Internal AD CS Authenticode workflow (`Sign-InternalCA.ps1`) for AppLocker and WDAC |
 
@@ -166,3 +220,15 @@ RustyFiles Enterprise is an independent enterprise fork of [gelenmedya/rustyfile
 - The `main` branch mirrors `gelenmedya/rustyfiles:main`.
 - The `enterprise` branch layers zero-network feature gates, GPO policy controls, ADMX templates, and WiX v4 MSI packaging on top of upstream releases.
 - Automated upstream syncing runs via [`.github/workflows/sync-upstream.yml`](.github/workflows/sync-upstream.yml), preserving all enterprise-owned files (`README.md`, `ENTERPRISE.md`, `packaging/enterprise/**`, and `.github/workflows/**`) and validating every clean merge against the `cargo tree` dependency gate, policy unit tests, and enterprise release build before merging.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+<!-- MARKDOWN LINKS & IMAGES -->
+[platform-shield]: https://img.shields.io/badge/Windows-x64_Enterprise-0078D4?style=flat-square
+[enterprise-doc]: ENTERPRISE.md
+[network-shield]: https://img.shields.io/badge/Telemetry-Zero_Egress_(Compile--Time)-107C10?style=flat-square
+[threat-model-doc]: packaging/enterprise/docs/THREAT-MODEL.md
+[packaging-shield]: https://img.shields.io/badge/Deployment-WiX_v4_MSI_%2B_ADMX-232326?style=flat-square
+[gpo-doc]: packaging/enterprise/docs/GPO-DEPLOYMENT.md
+[license-shield]: https://img.shields.io/badge/License-MIT-3d3d44?style=flat-square
+[license-url]: LICENSE
